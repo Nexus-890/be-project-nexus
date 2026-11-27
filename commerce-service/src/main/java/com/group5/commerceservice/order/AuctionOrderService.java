@@ -8,6 +8,9 @@ import com.group5.commerceservice.order.service.PricingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import com.group5.common_core.exception.DomainException;
+import com.group5.commerceservice.shared.exception.CommerceErrorCode;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -23,11 +26,17 @@ public class AuctionOrderService {
     private final OrderEventPublisher events;
     private final PricingService pricing;
 
+    /** Read before the processed-event transaction and auction lock. Replays need no Catalog availability. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public BigDecimal costForNewOrder(AuctionWon won) {
+        return alreadyCreated(won) ? null : pricing.orderUnitCost(won.skuId(), won.productId());
+    }
+
     @Transactional
-    public void create(AuctionWon won) {
+    public void create(AuctionWon won, BigDecimal unitCost) {
         groups.lockKey("auction-reference:" + won.auctionId());
-        if (orders.findByReferenceId(won.auctionId()).stream().anyMatch(order ->
-                order.getOrderType() == OrderType.AUCTION && java.util.Objects.equals(order.getOfferId(), won.offerId()))) return;
+        if (alreadyCreated(won)) return;
+        if (unitCost == null || unitCost.signum() < 0) throw new DomainException(CommerceErrorCode.INVALID_CATALOG_RESPONSE);
         String identity = won.offerId() == null ? won.auctionId().toString() : "offer:" + won.offerId();
         var now = OffsetDateTime.now(ZoneOffset.UTC);
         var amount = new BigDecimal(won.finalPrice());
@@ -50,7 +59,7 @@ public class AuctionOrderService {
         item.setSkuCode(won.skuCode());
         item.setProductName(won.title()); item.setImageUrl(won.imageUrl()); item.setQuantity(won.quantity());
         item.setUnitPrice(amount); item.setTotalPrice(amount); order.getItems().add(item);
-        item.setUnitCostPrice(pricing.orderUnitCost(won.skuId(), won.productId()));
+        item.setUnitCostPrice(unitCost);
         group.getOrders().add(order); groups.saveAndFlush(group);
         var entry = new OrderStatusHistory();
         entry.setOrderId(order.getId()); entry.setNewStatus(OrderStatus.PENDING);
@@ -58,5 +67,9 @@ public class AuctionOrderService {
         history.save(entry);
         events.orderCreated(order);
         // Payment chỉ nhận manifest sau khi người thắng xác nhận địa chỉ và phí cuối cùng.
+    }
+    private boolean alreadyCreated(AuctionWon won) {
+        return orders.findByReferenceId(won.auctionId()).stream().anyMatch(order ->
+                order.getOrderType() == OrderType.AUCTION && java.util.Objects.equals(order.getOfferId(), won.offerId()));
     }
 }

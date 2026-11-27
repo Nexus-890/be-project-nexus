@@ -124,6 +124,22 @@ class SkuCostPriceTest {
                 .extracting(violation -> violation.getPropertyPath().toString()).containsExactly("costPrice");
     }
 
+    @Test
+    void missingCostIsAllowedInDraftButRejectedWhenAddingOrEditingAnActiveListing() {
+        Product product = product();
+        when(skus.findProductForSkuCreate(product.getId())).thenReturn(Optional.of(product));
+        when(skus.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        assertThatThrownBy(() -> skuService.create(product.getId(), request(BigDecimal.TEN, null), seller))
+                .isInstanceOf(com.group5.common_core.exception.DomainException.class)
+                .extracting("errorCode").isEqualTo("CATALOG_SKU_COST_REQUIRED");
+        product.setStatus(ProductStatus.DRAFT);
+        assertThat(skuService.create(product.getId(), request(BigDecimal.TEN, null), seller).getCostPrice()).isNull();
+        var existing = existingSku(null);
+        assertThatThrownBy(() -> skuService.update(existing.getId(), request(BigDecimal.TEN, null), seller))
+                .isInstanceOf(com.group5.common_core.exception.DomainException.class)
+                .extracting("errorCode").isEqualTo("CATALOG_SKU_COST_REQUIRED");
+    }
+
     private Product product() {
         Product product = new Product();
         product.setId(UUID.randomUUID());

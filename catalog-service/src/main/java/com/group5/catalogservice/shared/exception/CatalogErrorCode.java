@@ -30,6 +30,7 @@ public enum CatalogErrorCode implements ErrorCode {
     IMAGE_STORAGE_NOT_CONFIGURED("Image storage is not configured", HttpStatus.SERVICE_UNAVAILABLE),
     INVALID_PRODUCT_STATUS_TRANSITION("Product status transition is not allowed", HttpStatus.BAD_REQUEST),
     SKU_DUPLICATE("Duplicate SKU code or variant", HttpStatus.CONFLICT),
+    SKU_COST_REQUIRED("Enter a purchase cost for every active SKU before selling this product", HttpStatus.CONFLICT),
     SKU_NOT_FOUND("SKU not found", HttpStatus.NOT_FOUND),
     UNAUTHENTICATED("Unauthenticated!", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED("You do not have permission!", HttpStatus.FORBIDDEN),

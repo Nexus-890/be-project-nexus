@@ -92,8 +92,8 @@ class SkuCodeGenerationTest {
 
     @Test
     void twoSkusOnAProductWithNoneGetNumbers01And02AndASentSkuCodeIsIgnored() throws Exception {
-        String first = create("{\"skuCode\":\"MY-OWN-CODE\",\"color\":\"Black\",\"size\":\"M\",\"price\":150000}");
-        String second = create("{\"color\":\"Black\",\"size\":\"L\",\"price\":160000}");
+        String first = create("{\"skuCode\":\"MY-OWN-CODE\",\"color\":\"Black\",\"size\":\"M\",\"costPrice\":90000,\"price\":150000}");
+        String second = create("{\"color\":\"Black\",\"size\":\"L\",\"costPrice\":90000,\"price\":160000}");
 
         assertThat(first).isEqualTo(prefix + "01");
         assertThat(second).isEqualTo(prefix + "02");
@@ -107,7 +107,7 @@ class SkuCodeGenerationTest {
         List<Future<MvcResult>> results = new ArrayList<>();
         try (var pool = Executors.newFixedThreadPool(requests)) {
             for (int i = 1; i <= requests; i++) {
-                String body = "{\"color\":\"Black\",\"size\":\"S" + i + "\",\"price\":100000}";
+                String body = "{\"color\":\"Black\",\"size\":\"S" + i + "\",\"costPrice\":90000,\"price\":100000}";
                 results.add(pool.submit(() -> {
                     start.await();
                     return mvc.perform(post("/api/v1/products/{id}/skus", productId)
@@ -131,12 +131,12 @@ class SkuCodeGenerationTest {
 
     @Test
     void updatingColorSizeOrPriceKeepsTheSkuCode() throws Exception {
-        String created = create("{\"color\":\"Black\",\"size\":\"M\",\"price\":150000}");
+        String created = create("{\"color\":\"Black\",\"size\":\"M\",\"costPrice\":90000,\"price\":150000}");
         UUID skuId = jdbc.queryForObject("SELECT id FROM skus WHERE sku_code = ?", UUID.class, created);
 
         MvcResult updated = mvc.perform(put("/api/v1/skus/{id}", skuId).header("Authorization", "Bearer seller")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"skuCode\":\"CHANGED\",\"color\":\"White\",\"size\":\"XL\",\"price\":175000}"))
+                        .content("{\"skuCode\":\"CHANGED\",\"color\":\"White\",\"size\":\"XL\",\"costPrice\":90000,\"price\":175000}"))
                 .andExpect(status().isOk()).andReturn();
 
         assertThat(code(updated)).isEqualTo(created);
@@ -152,7 +152,7 @@ class SkuCodeGenerationTest {
         jdbc.update("INSERT INTO skus (product_id, sku_code, color, size, price) VALUES (?, ?, 'Red', 'L', 100000)",
                 productId, "SHOE-BLACK-" + productId);
 
-        assertThat(create("{\"color\":\"Blue\",\"size\":\"M\",\"price\":120000}")).isEqualTo(prefix + "08");
+        assertThat(create("{\"color\":\"Blue\",\"size\":\"M\",\"costPrice\":90000,\"price\":120000}")).isEqualTo(prefix + "08");
     }
 
     private String create(String body) throws Exception {

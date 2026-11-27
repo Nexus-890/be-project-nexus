@@ -60,7 +60,11 @@ class AuctionSettlementTest {
     @BeforeEach void prepare() {
         reset(events, inventory, pricing);
         warehouse = UUID.randomUUID();
-        when(pricing.orderUnitCost(any(), any())).thenReturn(new BigDecimal("500000.00"));
+        when(pricing.orderUnitCost(any(), any())).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("Catalog HTTP runs before the processed-event/order transaction").isFalse();
+            return new BigDecimal("500000.00");
+        });
         when(inventory.linked(any())).thenReturn(ApiResponse.of(List.of(new InventoryReservationHttpClient.LinkedReservation(UUID.randomUUID(), warehouse, "HELD"))));
         when(pricing.auctionShippingQuote(any(), any(), any(), any(), any(), any())).thenReturn(new OrderShippingService.Quote(
                 new BigDecimal("30000.00"), new OrderShippingService.Parcel(1200,30,20,15), "GHN", "STANDARD", OffsetDateTime.now().plusDays(1)));

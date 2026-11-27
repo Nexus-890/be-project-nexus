@@ -255,8 +255,13 @@ public class ProductService {
     }
     //method này để check xem đún owner product khum
     private Product findEditableProduct(UUID product_id, CurrentUser currentUser) {
+        return findEditableProduct(product_id, currentUser, false);
+    }
+
+    private Product findEditableProduct(UUID product_id, CurrentUser currentUser, boolean lock) {
         requirePrivilege(currentUser, "PRODUCT.UPDATE");
-        Product product = productRepository.findByIdAndDeletedAtIsNull(product_id)
+        Product product = (lock ? productRepository.findForStatusChangeByIdAndDeletedAtIsNull(product_id)
+                : productRepository.findByIdAndDeletedAtIsNull(product_id))
                 .orElseThrow(() -> new DomainException(CatalogErrorCode.PRODUCT_NOT_FOUND));
         if (!currentUser.hasRole("ADMIN") && !product.getSellerId().equals(currentUser.id())) {
             throw new DomainException(CatalogErrorCode.UNAUTHORIZED);
@@ -266,7 +271,7 @@ public class ProductService {
     @Transactional
     public ProductResponse changeStatusProduct(UUID productId, ChangeStatusRequest request, CurrentUser currentUser) {
         //tránh guest
-        Product product = findEditableProduct(productId, currentUser);
+        Product product = findEditableProduct(productId, currentUser, true);
 
         ProductStatus previousStatus = product.getStatus();
         ProductStatus targetStatus = request.status();
@@ -277,7 +282,13 @@ public class ProductService {
             );
         }
 
-        if (targetStatus == ProductStatus.ACTIVE) sellingEligibility.requireEligible(product.getSellerId());
+        if (targetStatus == ProductStatus.ACTIVE) {
+            sellingEligibility.requireEligible(product.getSellerId());
+            if (product.getSkuses().stream().anyMatch(sku -> sku.getStatus() == com.group5.catalogservice.product.enums.SkuStatus.ACTIVE
+                    && sku.getCostPrice() == null)) {
+                throw new DomainException(CatalogErrorCode.SKU_COST_REQUIRED);
+            }
+        }
 
         product.setStatus(targetStatus);
         Product saved = productRepository.save(product);

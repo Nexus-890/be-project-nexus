@@ -19,7 +19,7 @@ public class AuctionWonConsumer {
     private final JsonMapper mapper;
     private final Tracer tracer;
 
-    @KafkaListener(topics = Topics.AUCTION, groupId = CONSUMER,
+    @KafkaListener(id = CONSUMER, topics = Topics.AUCTION, groupId = CONSUMER,
             containerFactory = EventKafka.LISTENER_CONTAINER_FACTORY)
     public void receive(ConsumerRecord<String, EventEnvelope<JsonNode>> record) {
         var event = record.value();
@@ -31,7 +31,8 @@ public class AuctionWonConsumer {
                 event.occurredAt(), event.traceId(), won);
         var span = tracer.nextSpan().name("auction-order-create").start();
         try (var scope = tracer.withSpan(span)) {
-            consumer.handle(CONSUMER, typed, envelope -> orders.create(envelope.payload()));
+            var cost = orders.costForNewOrder(won);
+            consumer.handle(CONSUMER, typed, envelope -> orders.create(envelope.payload(), cost));
         } finally { span.end(); }
     }
 }

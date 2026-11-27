@@ -4872,6 +4872,8 @@ paths:
         action and restrictedUntil. A low score returns 403
         CATALOG_REPUTATION_TOO_LOW. Unavailable/malformed eligibility or machine
         authentication fails closed with 503 CATALOG_REPUTATION_UNAVAILABLE.
+        Publishing also requires a declared costPrice for every ACTIVE SKU;
+        a missing cost returns 409 CATALOG_SKU_COST_REQUIRED. Zero is valid.
         Unpublishing, editing and creating DRAFT products remain available.
       security:
         -
@@ -4903,6 +4905,8 @@ paths:
           - "METHOD_NOT_ALLOWED"
         "406":
           - "NOT_ACCEPTABLE"
+        "409":
+          - "CATALOG_SKU_COST_REQUIRED"
         "415":
           - "UNSUPPORTED_MEDIA_TYPE"
         "429":
@@ -5195,6 +5199,23 @@ paths:
                     detail: "The requested response format is not supported"
                     instance: "/api/v1/products/c8000000-0000-4000-8000-000000000002/status"
                     code: "NOT_ACCEPTABLE"
+        "409":
+          description: "Enter purchase costs for every ACTIVE SKU before publishing. Code CATALOG_SKU_COST_REQUIRED."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [409]}
+                      code: {type: string, enum: [CATALOG_SKU_COST_REQUIRED]}
+              example:
+                type: urn:problem:domain-error
+                title: Conflict
+                status: 409
+                code: CATALOG_SKU_COST_REQUIRED
+                detail: Enter a purchase cost for every active SKU before selling this product
         "415":
           description: "Unsupported Media Type. Codes: `UNSUPPORTED_MEDIA_TYPE`."
           content:
@@ -5354,7 +5375,7 @@ paths:
         - "SKUs"
       operationId: "createSku"
       summary: "Create a product SKU"
-      description: " Access: requires PRODUCT.UPDATE. Ownership/business restriction: Product owner OR ADMIN; product must not be deleted."
+      description: "Requires PRODUCT.UPDATE and product owner or ADMIN access; the product must not be deleted. An ACTIVE listing requires a known purchase cost; missing cost returns 409 CATALOG_SKU_COST_REQUIRED. Draft SKUs may omit costPrice; updates that omit it preserve the stored value. Zero is a valid declared cost."
       security:
         -
           bearerAuth: []
@@ -5383,6 +5404,7 @@ paths:
           - "NOT_ACCEPTABLE"
         "409":
           - "CATALOG_SKU_DUPLICATE"
+          - "CATALOG_SKU_COST_REQUIRED"
         "415":
           - "UNSUPPORTED_MEDIA_TYPE"
         "429":
@@ -5678,7 +5700,7 @@ paths:
                     instance: "/api/v1/products/c8000000-0000-4000-8000-000000000002/skus"
                     code: "NOT_ACCEPTABLE"
         "409":
-          description: "Conflict. Codes: `CATALOG_SKU_DUPLICATE`."
+          description: "Conflict. Codes: `CATALOG_SKU_DUPLICATE`, `CATALOG_SKU_COST_REQUIRED`."
           content:
             "application/problem+json":
               schema:
@@ -5696,6 +5718,7 @@ paths:
                         type: "string"
                         enum:
                           - "CATALOG_SKU_DUPLICATE"
+                          - "CATALOG_SKU_COST_REQUIRED"
               examples:
                 CATALOG_SKU_DUPLICATE:
                   summary: "CATALOG_SKU_DUPLICATE"
@@ -6219,7 +6242,7 @@ paths:
         - "SKUs"
       operationId: "updateSku"
       summary: "Update a SKU"
-      description: " Access: requires PRODUCT.UPDATE. Ownership/business restriction: Product owner OR ADMIN; product must not be deleted."
+      description: "Requires PRODUCT.UPDATE and product owner or ADMIN access; the product must not be deleted. An ACTIVE listing requires a known purchase cost; missing cost returns 409 CATALOG_SKU_COST_REQUIRED. Draft SKUs may omit costPrice; updates that omit it preserve the stored value. Zero is a valid declared cost."
       security:
         -
           bearerAuth: []
@@ -6249,6 +6272,7 @@ paths:
           - "NOT_ACCEPTABLE"
         "409":
           - "CATALOG_SKU_DUPLICATE"
+          - "CATALOG_SKU_COST_REQUIRED"
         "415":
           - "UNSUPPORTED_MEDIA_TYPE"
         "429":
@@ -6554,7 +6578,7 @@ paths:
                     instance: "/api/v1/skus/c8000000-0000-4000-8000-000000000002"
                     code: "NOT_ACCEPTABLE"
         "409":
-          description: "Conflict. Codes: `CATALOG_SKU_DUPLICATE`."
+          description: "Conflict. Codes: `CATALOG_SKU_DUPLICATE`, `CATALOG_SKU_COST_REQUIRED`."
           content:
             "application/problem+json":
               schema:
@@ -6572,6 +6596,7 @@ paths:
                         type: "string"
                         enum:
                           - "CATALOG_SKU_DUPLICATE"
+                          - "CATALOG_SKU_COST_REQUIRED"
               examples:
                 CATALOG_SKU_DUPLICATE:
                   summary: "CATALOG_SKU_DUPLICATE"

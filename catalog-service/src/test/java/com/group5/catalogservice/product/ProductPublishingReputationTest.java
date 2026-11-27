@@ -48,12 +48,28 @@ class ProductPublishingReputationTest {
         verifyNoInteractions(eligibility);
     }
 
+    @Test
+    void sellerMustFillEveryActiveSkuCostBeforePublishingAndZeroIsValid() {
+        Product product = product(ProductStatus.DRAFT);
+        var sku = new com.group5.catalogservice.product.entity.Skus();
+        sku.setId(UUID.randomUUID()); sku.setProduct(product); sku.setPrice(java.math.BigDecimal.TEN);
+        product.getSkuses().add(sku);
+        when(products.save(product)).thenReturn(product);
+        assertThatThrownBy(() -> service.changeStatusProduct(product.getId(), new ChangeStatusRequest(ProductStatus.ACTIVE), seller))
+                .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("CATALOG_SKU_COST_REQUIRED");
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.DRAFT);
+        verify(products, never()).save(any());
+        sku.setCostPrice(java.math.BigDecimal.ZERO);
+        service.changeStatusProduct(product.getId(), new ChangeStatusRequest(ProductStatus.ACTIVE), seller);
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.ACTIVE);
+    }
+
     private Product product(ProductStatus status) {
         Product product = new Product();
         product.setSellerId(seller.id());
         product.setCategory(new Category());
         product.setStatus(status);
-        when(products.findByIdAndDeletedAtIsNull(product.getId())).thenReturn(Optional.of(product));
+        when(products.findForStatusChangeByIdAndDeletedAtIsNull(product.getId())).thenReturn(Optional.of(product));
         return product;
     }
 }
