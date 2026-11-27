@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.Cart;
@@ -74,6 +75,7 @@ class OrderStatusFlowTest {
     @Autowired private OrderService orderService;
     @Autowired private OrderRepository orders;
     @Autowired private CatalogClient catalogClient;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired private InventoryClient inventoryClient;
     @Autowired private DataSource dataSource;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -189,8 +191,9 @@ class OrderStatusFlowTest {
         sku.setProductId(productId);
         sku.setSkuCode("SKU-" + skuId.toString().substring(0, 8));
         sku.setPrice(new BigDecimal("150000.00"));
+        sku.setCostPrice(new BigDecimal("25000.00"));
         sku.setStatus("ACTIVE");
-        when(catalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
+        when(orderCatalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
         when(catalogClient.getProductById(productId)).thenReturn(ApiResponse.of(new CatalogClient.ProductResponse(
                 productId, UUID.randomUUID(), "Phone", "ACTIVE", List.of())));
         when(inventoryClient.reserve(any(), any())).thenReturn(new InventoryClient.Reservation(
@@ -235,6 +238,8 @@ class OrderStatusFlowTest {
     @Import({PromotionTestConfig.class, OrderService.class, OrderStateMachine.class, PricingService.class})
     static class JpaConfig {
         // Fixture báo giá tách riêng khỏi transport Shipping; các test này kiểm nghiệp vụ Order hiện hữu.
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean
         OrderShippingService shipping() {
             OrderShippingService shipping = Mockito.mock(OrderShippingService.class);

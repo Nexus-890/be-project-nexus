@@ -8,10 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import com.group5.common_core.model.ApiResponse;
 
-@FeignClient(
-        name = "catalog-service",
-        configuration = com.group5.commerceservice.order.client.config.OrderFeignConfiguration.class
-)
+@FeignClient(name = "catalog-service")
 public interface CatalogClient {
 
     @GetMapping("/api/v1/skus/{id}")
@@ -19,9 +16,6 @@ public interface CatalogClient {
 
     @GetMapping("/api/v1/products/{id}")
     ApiResponse<ProductResponse> getProductById(@PathVariable("id") UUID id);
-
-    @GetMapping("/internal/v1/catalog/skus/{id}")
-    ApiResponse<CatalogSkuResponse> getOrderSkuById(@PathVariable("id") UUID id);
 
     record ProductResponse(UUID id, UUID sellerId, String name, String status, List<ImageResponse> images) { }
 

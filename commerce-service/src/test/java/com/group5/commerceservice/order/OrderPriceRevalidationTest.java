@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.order.dto.request.CreateOrderRequest;
@@ -42,6 +43,7 @@ class OrderPriceRevalidationTest {
     @Autowired private PricingService pricingService;
     @Autowired private DataSource dataSource;
     @Autowired private CatalogClient catalogClient;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired private InventoryClient inventoryClient;
     @Autowired private com.group5.commerceservice.order.service.OrderShippingService shipping;
 
@@ -53,7 +55,7 @@ class OrderPriceRevalidationTest {
                 BigDecimal.ZERO, new com.group5.commerceservice.order.service.OrderShippingService.Parcel(1200, 30, 20, 15),
                 "FAKE", "STANDARD", java.time.OffsetDateTime.parse("2031-02-04T04:05:06Z")));
         ReflectionTestUtils.setField(pricingService, "priceRevalidation", true);
-        clearInvocations(catalogClient, inventoryClient);
+        clearInvocations(orderCatalogClient, catalogClient, inventoryClient);
         when(inventoryClient.reserve(any(), any())).thenReturn(new InventoryClient.Reservation(
                 List.of(UUID.randomUUID()), UUID.randomUUID(), java.time.OffsetDateTime.parse("2031-02-03T04:05:06.123456Z")));
     }
@@ -144,7 +146,7 @@ class OrderPriceRevalidationTest {
         String key = UUID.randomUUID().toString();
         OrderService.CreationResult first = orderService.create(fixture.buyer(), key, REQUEST);
         currentSku(fixture.lines().getFirst(), "180000.00");
-        clearInvocations(catalogClient, inventoryClient);
+        clearInvocations(orderCatalogClient, catalogClient, inventoryClient);
 
         OrderService.CreationResult replay = orderService.create(fixture.buyer(), key, REQUEST);
 
@@ -155,7 +157,7 @@ class OrderPriceRevalidationTest {
         assertThat(replay.response().orders().getFirst().items().getFirst().unitPrice())
                 .isEqualByComparingTo("150000");
         assertThat(count("SELECT count(*) FROM orders WHERE user_id = ?", fixture.buyer().id())).isEqualTo(1);
-        verifyNoInteractions(catalogClient, inventoryClient);
+        verifyNoInteractions(orderCatalogClient, catalogClient, inventoryClient);
     }
 
     private Fixture cart(String[][] prices) {
@@ -183,8 +185,9 @@ class OrderPriceRevalidationTest {
         sku.setProductId(line.productId());
         sku.setSkuCode("SKU-" + line.skuId());
         sku.setPrice(new BigDecimal(price));
+        sku.setCostPrice(new BigDecimal("25000.00"));
         sku.setStatus("ACTIVE");
-        when(catalogClient.getOrderSkuById(line.skuId())).thenReturn(ApiResponse.of(sku));
+        when(orderCatalogClient.getOrderSkuById(line.skuId())).thenReturn(ApiResponse.of(sku));
     }
 
     private void assertNoOrders(Fixture fixture) {

@@ -60,6 +60,7 @@ class AuctionSettlementTest {
     @BeforeEach void prepare() {
         reset(events, inventory, pricing);
         warehouse = UUID.randomUUID();
+        when(pricing.orderUnitCost(any(), any())).thenReturn(new BigDecimal("500000.00"));
         when(inventory.linked(any())).thenReturn(ApiResponse.of(List.of(new InventoryReservationHttpClient.LinkedReservation(UUID.randomUUID(), warehouse, "HELD"))));
         when(pricing.auctionShippingQuote(any(), any(), any(), any(), any(), any())).thenReturn(new OrderShippingService.Quote(
                 new BigDecimal("30000.00"), new OrderShippingService.Parcel(1200,30,20,15), "GHN", "STANDARD", OffsetDateTime.now().plusDays(1)));
@@ -131,6 +132,23 @@ class AuctionSettlementTest {
         assertThat(count("SELECT count(*) FROM processed_events WHERE event_id=?", message.value().eventId())).isZero();
         doCallRealMethod().when(events).orderCreated(any()); consumer.receive(message);
         assertThat(order(won)).isNotNull();
+    }
+
+    @Test void unavailableCostRollsBackTheEventAndRetryCapturesCostExactlyOnce() {
+        var won = won(); var message = record(won);
+        when(pricing.orderUnitCost(won.skuId(), won.productId())).thenThrow(new com.group5.common_core.exception.DomainException(
+                com.group5.commerceservice.shared.exception.CommerceErrorCode.CATALOG_UNAVAILABLE));
+        assertThatThrownBy(() -> consumer.receive(message)).isInstanceOf(com.group5.common_core.exception.DomainException.class);
+        assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?", won.auctionId())).isZero();
+        assertThat(count("SELECT count(*) FROM processed_events WHERE event_id=?", message.value().eventId())).isZero();
+        doReturn(new BigDecimal("500000.00")).when(pricing).orderUnitCost(won.skuId(), won.productId());
+        consumer.receive(message);
+        var order = order(won);
+        assertThat(jdbc().queryForObject("SELECT unit_cost_price FROM order_items WHERE order_id=?", BigDecimal.class, order))
+                .isEqualByComparingTo("500000.00");
+        when(pricing.orderUnitCost(won.skuId(), won.productId())).thenThrow(new IllegalStateException("Replay must not read Catalog"));
+        consumer.receive(message); consumer.receive(record(won));
+        assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?", won.auctionId())).isEqualTo(1);
     }
 
     @Test void paymentManifestFailureRollsBackAddressAndTotals() {

@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.Cart;
@@ -93,13 +94,14 @@ class OrderCreationOutboxTest {
     @Autowired private CartPricingService cartPricing;
     @Autowired private OrderEventPublisher publisher;
     @Autowired private CatalogClient catalogClient;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired private InventoryClient inventoryClient;
     @Autowired private DataSource dataSource;
     private long outboxBefore;
 
     @BeforeEach
     void prepareCheckout() {
-        reset(publisher, catalogClient, inventoryClient);
+        reset(orderCatalogClient, publisher, catalogClient, inventoryClient);
         when(inventoryClient.reserve(any(), any())).thenReturn(new InventoryClient.Reservation(
                 List.of(UUID.randomUUID()), UUID.randomUUID(), java.time.OffsetDateTime.parse("2031-02-03T04:05:06.123456Z")));
         outboxBefore = count("SELECT count(*) FROM outbox");
@@ -112,9 +114,9 @@ class OrderCreationOutboxTest {
         var result = orderService.create(fixture.buyer(), key, REQUEST);
         var values = jdbc().queryForList("SELECT unit_cost_price FROM order_items i JOIN orders o ON i.order_id=o.id WHERE o.order_group_id=?", BigDecimal.class, result.response().orderGroupId());
         assertThat(values).hasSize(3).allSatisfy(cost -> assertThat(cost).isEqualByComparingTo("25000.00"));
-        fixture.lines().forEach(line -> verify(catalogClient).getOrderSkuById(line.skuId()));
+        fixture.lines().forEach(line -> verify(orderCatalogClient).getOrderSkuById(line.skuId()));
         verify(catalogClient, Mockito.never()).getSkuById(any());
-        org.mockito.Mockito.doThrow(new IllegalStateException("Replay must not call Catalog")).when(catalogClient).getOrderSkuById(any());
+        org.mockito.Mockito.doThrow(new IllegalStateException("Replay must not call Catalog")).when(orderCatalogClient).getOrderSkuById(any());
         assertThat(orderService.create(fixture.buyer(), key, REQUEST).created()).isFalse();
         assertThat(jdbc().queryForList("SELECT unit_cost_price FROM order_items i JOIN orders o ON i.order_id=o.id WHERE o.order_group_id=?", BigDecimal.class, result.response().orderGroupId())).containsExactlyElementsOf(values);
         assertThatThrownBy(() -> jdbc().update("UPDATE order_items SET unit_cost_price=-1 WHERE order_id IN (SELECT id FROM orders WHERE order_group_id=?)", result.response().orderGroupId())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
@@ -123,18 +125,40 @@ class OrderCreationOutboxTest {
     @Test
     void invalidPrivateCostsAbortBeforeOrdersOrReservationsAreCommitted() {
         var fixture=cart(false); var line=fixture.lines().getFirst();
-        var sku = catalogClient.getOrderSkuById(line.skuId()).data();
+        var sku = orderCatalogClient.getOrderSkuById(line.skuId()).data();
         for (var cost : List.of(new BigDecimal("-1"), new BigDecimal("0.001"), new BigDecimal("100000000000000000"))) {
             sku.setCostPrice(cost);
             assertThatThrownBy(() -> orderService.create(fixture.buyer(), UUID.randomUUID().toString(), REQUEST))
                     .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("COMMERCE_INVALID_CATALOG_RESPONSE");
             assertNoCreation(fixture);
         }
-        org.mockito.Mockito.doReturn(ApiResponse.of(null)).when(catalogClient).getOrderSkuById(line.skuId());
+        org.mockito.Mockito.doReturn(ApiResponse.of(null)).when(orderCatalogClient).getOrderSkuById(line.skuId());
         assertThatThrownBy(() -> orderService.create(fixture.buyer(), UUID.randomUUID().toString(), REQUEST))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("COMMERCE_INVALID_CATALOG_RESPONSE");
         assertNoCreation(fixture);
         verify(inventoryClient,Mockito.never()).reserve(any(),any());
+    }
+
+    @Test
+    void missingPurchaseCostRollsBackBeforeAnyStockReservationOrPaymentRequest() {
+        var fixture = cart(false);
+        var sku = orderCatalogClient.getOrderSkuById(fixture.lines().getFirst().skuId()).data();
+        sku.setCostPrice(null);
+        assertThatThrownBy(() -> orderService.create(fixture.buyer(), UUID.randomUUID().toString(), REQUEST))
+                .isInstanceOf(DomainException.class).extracting("errorCode")
+                .isEqualTo("COMMERCE_INVALID_CATALOG_RESPONSE");
+        assertNoCreation(fixture);
+        verify(inventoryClient, Mockito.never()).reserve(any(), any());
+    }
+
+    @Test
+    void anExplicitZeroPurchaseCostIsStoredAndNeverConfusedWithMissingCost() {
+        var fixture = cart(false);
+        var sku = orderCatalogClient.getOrderSkuById(fixture.lines().getFirst().skuId()).data();
+        sku.setCostPrice(BigDecimal.ZERO);
+        var result = orderService.create(fixture.buyer(), UUID.randomUUID().toString(), REQUEST);
+        assertThat(jdbc().queryForObject("SELECT unit_cost_price FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.order_group_id=?",
+                BigDecimal.class, result.response().orderGroupId())).isEqualByComparingTo("0.00");
     }
 
     @Test
@@ -539,7 +563,7 @@ class OrderCreationOutboxTest {
         sku.setCostPrice(new BigDecimal("25000.00"));
         sku.setPrice(price);
         sku.setStatus("ACTIVE");
-        when(catalogClient.getOrderSkuById(line.skuId())).thenReturn(ApiResponse.of(sku));
+        when(orderCatalogClient.getOrderSkuById(line.skuId())).thenReturn(ApiResponse.of(sku));
         when(catalogClient.getSkuById(line.skuId())).thenReturn(ApiResponse.of(sku));
     }
 
@@ -605,6 +629,8 @@ class OrderCreationOutboxTest {
     @Import({PromotionTestConfig.class, OrderService.class, OrderStateMachine.class, PricingService.class})
     static class JpaConfig {
         // Fixture báo giá tách riêng khỏi transport Shipping; các test này kiểm nghiệp vụ Order hiện hữu.
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean
         OrderShippingService shipping() {
             OrderShippingService shipping = Mockito.mock(OrderShippingService.class);

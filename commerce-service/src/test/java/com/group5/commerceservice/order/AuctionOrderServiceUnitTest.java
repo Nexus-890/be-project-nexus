@@ -92,6 +92,15 @@ class AuctionOrderServiceUnitTest {
         verifyNoInteractions(history, events);
     }
 
+    @Test void unavailableCostLeavesNoAuctionOrderOrPaymentEffects() {
+        AuctionWon won = won();
+        when(pricing.orderUnitCost(won.skuId(), won.productId())).thenThrow(new com.group5.common_core.exception.DomainException(
+                com.group5.commerceservice.shared.exception.CommerceErrorCode.CATALOG_UNAVAILABLE));
+        assertThatThrownBy(() -> service.create(won)).isInstanceOf(com.group5.common_core.exception.DomainException.class);
+        verify(groups, never()).saveAndFlush(any());
+        verifyNoInteractions(history, events);
+    }
+
     private AuctionWon won() {
         return new AuctionWon(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID(), "1500000.00", "VND", "Winning snapshot", "https://example.com/item.jpg",

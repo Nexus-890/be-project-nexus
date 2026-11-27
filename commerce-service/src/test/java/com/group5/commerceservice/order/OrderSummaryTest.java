@@ -108,12 +108,41 @@ class OrderSummaryTest {
         assertThat(summaries.sales(sellerB,7).profit().grossProfit()).isNull();
     }
 
+    @Test
+    void profitUsesOnlyEligibleSnapshotCostsAndSellerFundedDiscounts() {
+        var paid = jdbc().queryForObject("SELECT id FROM orders WHERE seller_id=? AND status='PAID'", UUID.class, sellerA.id());
+        var completed = jdbc().queryForObject("SELECT id FROM orders WHERE seller_id=? AND status='COMPLETED' AND created_at>'2026-11-01'", UUID.class, sellerA.id());
+        var shipped = jdbc().queryForObject("SELECT id FROM orders WHERE seller_id=? AND status='SHIPPED'", UUID.class, sellerA.id());
+        jdbc().update("UPDATE orders SET subtotal=2000000, discount_amount=325000, shipping_fee=25000, tax_amount=10000, total_amount=1710000 WHERE id=?", paid);
+        jdbc().update("UPDATE orders SET subtotal=100000, total_amount=100000 WHERE id=?", completed);
+        item(paid, 3, "150000"); item(paid, 2, "25000");
+        item(completed, 2, "100000"); item(shipped, 1, "0");
+        voucher(paid, "100000", "200000"); voucher(paid, "25000", "0");
+        // Exclude other sellers, unpaid/cancelled/refunded orders and dates outside the report.
+        for (var id : jdbc().queryForList("SELECT id FROM orders WHERE id NOT IN (?,?,?)", UUID.class, paid, completed, shipped)) {
+            item(id, 100, "999999");
+        }
+        var summary = summaries.sales(sellerA, 7);
+        assertThat(summary.profit().costOfGoods()).isEqualByComparingTo("700000.00");
+        assertThat(summary.profit().grossProfit()).isEqualByComparingTo("1345000.00");
+        assertThat(summary.profit().coveredOrderCount()).isEqualTo(summary.paidOrderCount());
+        assertThat(summary.profit().missingCostOrderCount()).isZero();
+        // A partially missing order contributes neither partial costs nor overstated profit.
+        item(completed, 1, null);
+        var partial = summaries.sales(sellerA, 7);
+        assertThat(partial.profit().costOfGoods()).isEqualByComparingTo("500000.00");
+        assertThat(partial.profit().grossProfit()).isEqualByComparingTo("1445000.00");
+        assertThat(partial.profit().coveredOrderCount() + partial.profit().missingCostOrderCount())
+                .isEqualTo(partial.paidOrderCount());
+    }
+
     private void voucher(UUID order, String sellerDiscount, String platformDiscount) {
         var voucher=UUID.randomUUID(); var claim=UUID.randomUUID(); var customer=UUID.randomUUID();
         jdbc().update("INSERT INTO promo_vouchers(id,code,name,source_type,discount_type,discount_value,funding_type,product_scope,claim_start_at,claim_end_at,valid_from,valid_until,status) VALUES (?,?, 'Profit fixture','SHOP','FIXED',100000,'CO_FUNDED','ALL',now(),now()+interval '1 day',now(),now()+interval '1 day','ACTIVE')",voucher,voucher.toString());
         jdbc().update("INSERT INTO promo_customer_vouchers(id,customer_id,voucher_id,status,expires_at) VALUES (?,?,?,'CLAIMED',now()+interval '1 day')",claim,customer,voucher);
         var seller=new BigDecimal(sellerDiscount); var platform=new BigDecimal(platformDiscount);
-        jdbc().update("INSERT INTO promo_voucher_usages(customer_voucher_id,order_id,idempotency_key,status,eligible_amount,discount_amount,seller_funded_amount,platform_funded_amount,voucher_snapshot,reserved_until) VALUES (?,?,?,'REDEEMED',100000,?,?,?,'{}',now()+interval '1 day')",claim,order,UUID.randomUUID().toString(),seller.add(platform),seller,platform);
+        var eligible = jdbc().queryForObject("SELECT subtotal FROM orders WHERE id=?", BigDecimal.class, order);
+        jdbc().update("INSERT INTO promo_voucher_usages(customer_voucher_id,order_id,idempotency_key,status,eligible_amount,discount_amount,seller_funded_amount,platform_funded_amount,voucher_snapshot,reserved_until) VALUES (?,?,?,'REDEEMED',?,?,?,?,'{}',now()+interval '1 day')",claim,order,UUID.randomUUID().toString(),eligible,seller.add(platform),seller,platform);
     }
 
     private void item(UUID order, int quantity, String cost) {

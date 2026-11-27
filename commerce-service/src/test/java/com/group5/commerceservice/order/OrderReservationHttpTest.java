@@ -1,6 +1,7 @@
 package com.group5.commerceservice.order;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.order.client.InventoryReservationHttpClient;
 import com.group5.commerceservice.order.client.OrderRemoteExecutor;
 import com.group5.commerceservice.order.client.ShippingQuoteHttpClient;
@@ -284,12 +285,12 @@ class OrderReservationHttpTest {
             exchange.getResponseHeaders().add("Content-Type","application/json");
             exchange.sendResponseHeaders(200,json.length); exchange.getResponseBody().write(json); exchange.close();
         });
-        var tokens = new OrderFeignConfiguration.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/realms/nexus", "test-machine-secret");
+        var tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/realms/nexus", "test-machine-secret");
         var http = Feign.builder().contract(new SpringMvcContract()).client(transport)
                 .encoder((body,type,template)->template.body(mapper.writeValueAsString(body)))
-                .decoder(new OrderResponseDecoder(mapper)).retryer(Retryer.NEVER_RETRY)
-                .requestInterceptor(new OrderFeignConfiguration().orderBearerRelay(tokens))
-                .target(com.group5.commerceservice.cart.dto.CatalogClient.class,"http://127.0.0.1:"+server.getAddress().getPort());
+                .decoder(new OrderCatalogClient.Configuration().orderResponseDecoder(mapper)).retryer(Retryer.NEVER_RETRY)
+                .requestInterceptor(new OrderCatalogClient.Configuration().orderCatalogBearer(tokens))
+                .target(OrderCatalogClient.class,"http://127.0.0.1:"+server.getAddress().getPort());
         var product=UUID.randomUUID();
         status=200;
         reply="{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\""+sku+"\",\"productId\":\""+product+"\",\"price\":100,\"costPrice\":0}}";
@@ -297,15 +298,14 @@ class OrderReservationHttpTest {
         assertThat(http.getOrderSkuById(sku).data().getPrice()).isEqualByComparingTo("100");
         assertThat(bearer).isEqualTo("Bearer machine-token");
         reply=reply.replace("\"costPrice\":0","\"costPrice\":null");
-        assertThat(http.getOrderSkuById(sku).data().getCostPrice()).isNull();
+        assertThatThrownBy(() -> http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
         assertThat(tokenCalls).hasValue(1);
         reply=reply.replace("\"costPrice\":null","\"costPrice\":\"bad\"");
         assertThatThrownBy(()->http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
         reply="{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\""+sku+"\",\"price\":100}}";
-        assertThat(http.getSkuById(sku).data().getId()).isEqualTo(sku);
-        assertThat(bearer).isEqualTo("Bearer test-token");
+        assertThatThrownBy(() -> http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
         delay=1500;
-        tokens = new OrderFeignConfiguration.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/slow-token", "test-machine-secret");
+        tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/slow-token", "test-machine-secret");
         try(var budget=OrderRequestDeadline.start(50)) {
             assertThatThrownBy(tokens::accessToken).isInstanceOf(DomainException.class);
         }
@@ -319,7 +319,7 @@ class OrderReservationHttpTest {
                 "{\"access_token\":\"token\",\"expires_in\":0,\"token_type\":\"Bearer\"}",
                 "{\"access_token\":\"token\",\"expires_in\":300,\"token_type\":\"Basic\"}")) {
             reply = json;
-            var tokens = new OrderFeignConfiguration.CatalogCostTokenProvider(transport,
+            var tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport,
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/issuer", "private-secret");
             assertThatThrownBy(tokens::accessToken).isInstanceOfSatisfying(DomainException.class, error -> {
                 assertThat(error.getErrorCode()).isEqualTo("COMMERCE_CATALOG_UNAVAILABLE");
@@ -327,17 +327,58 @@ class OrderReservationHttpTest {
             });
         }
         int sent = calls.get();
-        var missing = new OrderFeignConfiguration.CatalogCostTokenProvider(transport,
+        var missing = new OrderCatalogClient.CatalogCostTokenProvider(transport,
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/issuer", "");
         assertThatThrownBy(missing::accessToken).isInstanceOf(DomainException.class);
         assertThat(calls).hasValue(sent);
+    }
+
+    @Test
+    void publicCatalogClientKeepsItsOwnDecoderAndNeedsNoMachineSecret() {
+        var runner = new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withUserConfiguration(CatalogClients.class)
+                .withPropertyValues(
+                        "spring.cloud.openfeign.client.config.catalog-service.url=http://127.0.0.1:" + server.getAddress().getPort(),
+                        "spring.cloud.openfeign.client.config.orderCatalogClient.url=http://127.0.0.1:" + server.getAddress().getPort(),
+                        "nexus.order.catalog-costs.client-secret=");
+        status = 200;
+        var product = UUID.randomUUID();
+        reply = "{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\"" + sku
+                + "\",\"productId\":\"" + product + "\",\"price\":100}}";
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            var publicClient = context.getBean(com.group5.commerceservice.cart.dto.CatalogClient.class);
+            assertThat(publicClient.getSkuById(sku).data().getPrice()).isEqualByComparingTo("100");
+            int publicCalls = calls.get();
+            assertThatThrownBy(() -> context.getBean(OrderCatalogClient.class).getOrderSkuById(sku))
+                    .isInstanceOf(DomainException.class);
+            assertThat(calls).hasValue(publicCalls);
+            assertThat(publicClient.getSkuById(sku).data().getProductId()).isEqualTo(product);
+        });
+    }
+
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @org.springframework.cloud.openfeign.EnableFeignClients(clients = {
+            com.group5.commerceservice.cart.dto.CatalogClient.class, OrderCatalogClient.class})
+    @org.springframework.context.annotation.Import(org.springframework.cloud.openfeign.FeignAutoConfiguration.class)
+    static class CatalogClients {
+        @org.springframework.context.annotation.Bean
+        tools.jackson.databind.ObjectMapper mapper() { return JsonMapper.builder().build(); }
+        @org.springframework.context.annotation.Bean
+        org.springframework.cloud.client.loadbalancer.LoadBalancerClient loadBalancer() {
+            return org.mockito.Mockito.mock(org.springframework.cloud.client.loadbalancer.LoadBalancerClient.class);
+        }
+        @org.springframework.context.annotation.Bean
+        org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory loadBalancerFactory() {
+            return org.mockito.Mockito.mock(org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory.class);
+        }
     }
 
     private <T> T feign(Class<T> type) {
         return Feign.builder().contract(new SpringMvcContract()).client(transport)
                 .encoder((body, bodyType, template) -> template.body(mapper.writeValueAsString(body)))
                 .decoder(new OrderResponseDecoder(mapper)).retryer(Retryer.NEVER_RETRY)
-                .requestInterceptor(new OrderFeignConfiguration().orderBearerRelay(org.mockito.Mockito.mock(OrderFeignConfiguration.CatalogCostTokenProvider.class)))
+                .requestInterceptor(new OrderFeignConfiguration().orderBearerRelay())
                 .options(new Request.Options(1800, TimeUnit.MILLISECONDS, 1800, TimeUnit.MILLISECONDS, false))
                 .target(type, "http://127.0.0.1:" + server.getAddress().getPort());
     }

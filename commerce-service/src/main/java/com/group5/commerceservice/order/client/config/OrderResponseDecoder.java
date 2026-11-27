@@ -37,14 +37,6 @@ public final class OrderResponseDecoder implements Decoder {
                 throw invalid(response);
             }
             JsonNode data = root.path("data");
-            if (payload != null && (payload.hasRawClass(com.group5.commerceservice.cart.dto.CatalogSkuResponse.class)
-                    || payload.hasRawClass(com.group5.commerceservice.cart.dto.CatalogClient.ProductResponse.class))) {
-                if (!data.isObject() || !data.path("id").isString()) throw invalid(response);
-                if (payload.hasRawClass(com.group5.commerceservice.cart.dto.CatalogSkuResponse.class)
-                        && !data.path("costPrice").isMissingNode() && !data.path("costPrice").isNull()
-                        && !data.path("costPrice").isNumber()) throw invalid(response);
-                return mapper.convertValue(root, mapper.constructType(type));
-            }
             if (data.isArray()) {
                 var dataType = mapper.constructType(type).containedType(0);
                 boolean linkedReservations = dataType != null && dataType.getContentType() != null

@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.common_core.model.ApiResponse;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
@@ -30,7 +31,7 @@ class SellerPickupPricingTest {
     private final CatalogClient catalog = mock(CatalogClient.class);
     private final OrderShippingService shipping = mock(OrderShippingService.class);
     private final InventoryClient inventory = mock(InventoryClient.class);
-    private final PricingService pricing = new PricingService(catalog, shipping, inventory);
+    private final PricingService pricing = new PricingService(catalog, mock(OrderCatalogClient.class), shipping, inventory);
     private final UUID seller = UUID.randomUUID();
     private final UUID warehouse = UUID.randomUUID();
     private final OrderShippingService.Pickup pickup = new OrderShippingService.Pickup(warehouse, "201", "20309", "12 Kim Mã");

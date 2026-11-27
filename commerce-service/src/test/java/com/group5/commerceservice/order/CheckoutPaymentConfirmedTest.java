@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.Cart;
@@ -108,10 +109,11 @@ class CheckoutPaymentConfirmedTest {
     @Autowired private Tracer tracer;
     @Autowired private OrderService orderService;
     @Autowired private CatalogClient catalog;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired private InventoryClient inventory;
     @Autowired private OrderShippingService shipping;
 
-    @BeforeEach void resetPublisher() { reset(publisher, catalog, inventory, shipping);
+    @BeforeEach void resetPublisher() { reset(orderCatalogClient, publisher, catalog, inventory, shipping);
     }
 
     /** Snapshot hai cấp do checkout thật tạo phải thanh toán được và không nhân đôi event khi replay receipt. */
@@ -269,9 +271,10 @@ class CheckoutPaymentConfirmedTest {
             sku.setProductId(product);
             sku.setSkuCode("SKU-" + skuId.toString().substring(0, 8));
             sku.setPrice(new BigDecimal("150000.00"));
+            sku.setCostPrice(new BigDecimal("25000.00"));
             sku.setStatus("ACTIVE");
             sku.setShippingParcel(new CatalogSkuResponse.ShippingParcel(1000, 20, 15, 10));
-            when(catalog.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
+            when(orderCatalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
             when(catalog.getProductById(product)).thenReturn(ApiResponse.of(new CatalogClient.ProductResponse(
                     product, UUID.randomUUID(), "Stored product " + index, "ACTIVE", List.of())));
             skus.add(skuId);
@@ -650,6 +653,8 @@ class CheckoutPaymentConfirmedTest {
             RefundStatusHandler.class, OrderService.class, PricingService.class})
     /** Flyway/JPA/outbox thật trên PostgreSQL; mock tracer và các biên Catalog/Inventory/Shipping, spy publisher để gây lỗi. */
     static class JpaConfig {
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean AuditorAware<UUID> auditor() { return new CurrentUserAuditor(); }
         @Bean JsonMapper jsonMapper() { return JSON; }
         @Bean Validator validator() { return Validation.buildDefaultValidatorFactory().getValidator(); }

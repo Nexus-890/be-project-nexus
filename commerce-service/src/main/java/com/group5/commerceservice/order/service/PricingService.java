@@ -1,6 +1,7 @@
 package com.group5.commerceservice.order.service;
 
 import com.group5.commerceservice.cart.dto.CatalogClient;
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.CartItem;
 import com.group5.commerceservice.shared.exception.CommerceErrorCode;
@@ -22,6 +23,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PricingService {
     private final CatalogClient catalogClient;
+    private final OrderCatalogClient orderCatalogClient;
     private final OrderShippingService shipping;
     private final InventoryClient inventory;
 
@@ -136,20 +138,23 @@ public class PricingService {
     private CatalogSkuResponse readOrderSku(UUID id) {
         CatalogSkuResponse sku;
         try {
-            var response = catalogClient.getOrderSkuById(id);
+            var response = orderCatalogClient.getOrderSkuById(id);
             sku = response == null || response.code() != 0 ? null : response.data();
         } catch (FeignException.NotFound exception) {
             throw new DomainException(CommerceErrorCode.ITEM_UNAVAILABLE, "A cart item is no longer available");
+        } catch (feign.codec.DecodeException exception) {
+            throw new DomainException(CommerceErrorCode.INVALID_CATALOG_RESPONSE);
         } catch (FeignException exception) {
             throw new DomainException(CommerceErrorCode.CATALOG_UNAVAILABLE);
         }
         if (sku == null || !id.equals(sku.getId())) throw new DomainException(CommerceErrorCode.INVALID_CATALOG_RESPONSE);
         BigDecimal cost = sku.getCostPrice();
-        if (cost != null) {
-            if (cost.signum() < 0 || cost.stripTrailingZeros().scale() > 2 || cost.setScale(2).precision() > 19)
-                throw new DomainException(CommerceErrorCode.INVALID_CATALOG_RESPONSE);
-            sku.setCostPrice(cost.setScale(2));
+        // NULL is reserved for historical orders; an explicit zero is a valid known cost.
+        if (cost == null || cost.signum() < 0 || cost.stripTrailingZeros().scale() > 2
+                || cost.setScale(2).precision() > 19) {
+            throw new DomainException(CommerceErrorCode.INVALID_CATALOG_RESPONSE);
         }
+        sku.setCostPrice(cost.setScale(2));
         return sku;
     }
 }

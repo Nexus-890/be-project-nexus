@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.order.dto.request.CreateOrderRequest;
@@ -41,6 +42,7 @@ class OrderReservationIntegrationTest {
                     "1003646", "1000001", "VN"), "SEPAY");
     @Autowired OrderService orders;
     @Autowired CatalogClient catalog;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired InventoryClient inventory;
     @Autowired OrderShippingService shipping;
     @Autowired OrderEventPublisher events;
@@ -48,7 +50,7 @@ class OrderReservationIntegrationTest {
     private OffsetDateTime expiry;
 
     @BeforeEach void dependencies() {
-        reset(catalog, inventory, shipping, events);
+        reset(orderCatalogClient, catalog, inventory, shipping, events);
         expiry = OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(30).truncatedTo(ChronoUnit.MICROS);
         when(inventory.reserve(any(), anyList())).thenAnswer(call -> new InventoryClient.Reservation(
                 ((List<?>) call.getArgument(1)).stream().map(ignored -> UUID.randomUUID()).toList(), WAREHOUSE, expiry));
@@ -210,9 +212,10 @@ class OrderReservationIntegrationTest {
             jdbc().update("INSERT INTO cart_items(cart_id,product_id,sku_id,quantity,price) VALUES(?,?,?,1,150000)", cart, product, skuId);
             var sku = new CatalogSkuResponse();
             sku.setId(skuId); sku.setProductId(product); sku.setPrice(new BigDecimal("150000.00"));
+            sku.setCostPrice(new BigDecimal("25000.00"));
             sku.setStatus("ACTIVE"); sku.setSkuCode("SKU-" + skuId.toString().substring(0,8));
             sku.setShippingParcel(new CatalogSkuResponse.ShippingParcel(1000,20,15,10));
-            when(catalog.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
+            when(orderCatalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
             when(catalog.getProductById(product)).thenReturn(ApiResponse.of(new CatalogClient.ProductResponse(
                     product,seller,"Stored product","ACTIVE",List.of())));
         }

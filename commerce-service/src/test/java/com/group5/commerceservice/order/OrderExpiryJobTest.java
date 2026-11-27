@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.entity.Cart;
 import com.group5.commerceservice.cart.repository.CartRepository;
@@ -218,6 +219,8 @@ class OrderExpiryJobTest {
     @Import({PromotionTestConfig.class, OrderExpiryJob.class, OrderService.class, OrderStateMachine.class, OrderEventPublisher.class,
             PricingService.class})
     static class JpaConfig {
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean
         OrderShippingService shipping() {
             return Mockito.mock(OrderShippingService.class);
