@@ -108,17 +108,3 @@ The no-audience token is genuinely Keycloak-signed, obtained by removing only th
 audience mapper inside the disposable realm and logging in again with PKCE.
 Payload tampering cannot satisfy this check. The original valid seller token still
 returns200 afterward, excluding service outage as the explanation for401.
-
-## Reproduce and limits
-
-See README for fixture/build setup. Run test-harness.py then test-token-trust.py
-with --evidence-dir pointing to a new empty directory. Sanitized evidence.json and
-summary.log contain actual HTTP statuses, Problem Details, persisted ID, selected
-claims and exact source hashes; no raw bearer/refresh tokens/passwords are stored.
-The run occurred before final commit; file hashes map it to the committed bytes.
-Owned JVMs and isolated Compose containers/volumes were cleaned afterward.
-
-Configuration covers Gateway plus nine services; shared security and actual
-auction/inventory/notification contexts check servlet trust. Live business ACs
-cover Gateway/Catalog, not every business endpoint of all nine services. Historical
-user-service issuance settings remain until #238; no dual trusted issuer exists.

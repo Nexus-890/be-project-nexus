@@ -393,8 +393,8 @@ standard or auction orders. This endpoint remains outside gateway routing and pu
 | --- | --- | --- | --- | --- |
 | GET | `/internal/v1/catalog/skus/{id}` | `CATALOG.COST.READ`, `service_account=true`, `azp=nexus-commerce-service` | 200 | 400, 401, 403, 404 |
 
-The Commerce machine token is provisioned by `commerce-cost-client.json` and the
-existing Keycloak seed command. Buyer and seller user tokens cannot read private
+The Commerce machine client is provisioned from `commerce-cost-client.json` through
+the Keycloak Admin Console, with its secret configured in Commerce. Buyer and seller user tokens cannot read private
 costs, and public SKU/order responses do not include the cost snapshot.
 
 The gateway retains the merged #236/#237 realm, issuer/JWKS, flat claims and
@@ -475,15 +475,6 @@ PAYMENT_SESSION_NOT_PAYABLE (409). Real Keycloak tokens without audience and
 legacy-key/issuer tokens were rejected. Catalog creation persisted the seller
 from the validated JWT. All isolated containers/processes were cleaned up.
 
-Reproduce from the backend root with Java 21, Docker and OpenSSL on PATH, after
-building current Config Server, Gateway, Catalog and Payment jars:
-`python docs/security-keycloak/test-token-trust.py --service-split --evidence-dir <empty-directory>`.
-The harness emits sanitized summary.log/evidence.json without bearer tokens or
-passwords. Payment plans are direct database fixtures: this verifies actual
-payment HTTP/security/business checks, not checkout event consumption, a real
-bank transfer or provider callbacks. Shipping/rating/inventory feature routes
-remain covered by controlled downstream fixtures while their APIs are unavailable.
-
 Before live acceptance, rebuild/restart Config Server and gateway and verify the
 four Eureka identities. Capture the three public address GETs, unauthenticated
 POST quotes returning gateway 401, missing-privilege 403, and valid Keycloak-token
@@ -492,7 +483,7 @@ receipt as well as the response: a bad provider signature can produce a service
 401 after passing the gateway. Record which services/endpoints are unimplemented
 and distinguish fixture results from real business/API success. The lowercase
 carrier callback contract is recorded above. The merged #237 trust configuration
-is retained; use the real-token harness below to reproduce live authorization checks.
+is retained; use real Keycloak access tokens to verify live authorization.
 
 References: [ADR-006](../adr/ADR-006-service-authentication-RS256.md),
 [SRS 2.7](https://docs.google.com/document/d/1nw7_WwZoWhjgA1WiZJzu37ps_MisI5Ls/edit),
@@ -602,7 +593,7 @@ Prism cannot prove any of these runtime security properties.
 - **Money:** all 11 commerce/payment monetary fields use JSON **strings**, with
   pattern `^\d+\.\d{2}$`, for example `"150000.50"` or `"0.00"`. This follows
   #92's decimal-safe convention confirmed by review !40 and the frontend's
-  [string-valued price formatter](../../../fe-project-nexus/lib/format-price.ts). SQL `numeric(19,2)` describes storage, not a JSON
+  [string-valued price formatter](../../../fe-project-nexus/components/formatPrice.ts). SQL `numeric(19,2)` describes storage, not a JSON
   number requirement. Preserve both fractional digits on the wire; never convert
   these values to JavaScript `Number` for authoritative money calculations.
   Shipping, tax, discounts and totals are server supplied.

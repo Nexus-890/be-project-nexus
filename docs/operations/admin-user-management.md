@@ -116,8 +116,8 @@ disabled. configuredValue remains the source value; PUT rejects these keys with
 CONFIG_KEY_EXTERNALLY_MANAGED. A missing credential, unavailable realm or invalid
 realm response returns CONFIG_IDENTITY_PROVIDER_UNAVAILABLE (503), rather than
 null or a fabricated default. Config Server startup does not contact Keycloak.
-Provision the dedicated config-service account with view-realm using seed-users.sh
-and KEYCLOAK_CONFIG_SERVICE_CLIENT_SECRET; see the Keycloak README. Existing
+Provision the dedicated config-service account with view-realm through the Admin
+Console and configure KEYCLOAK_CONFIG_SERVICE_CLIENT_SECRET; see the Keycloak README. Existing
 realms need this provisioning too; realm import does not upgrade them.
 The retry limit has applyMode RUNTIME; the remaining source settings have
 applyMode CONFIG_SOURCE. This prevents a source-only change being reported as

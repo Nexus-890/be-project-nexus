@@ -57,45 +57,4 @@ pairs, other methods, UUID matching, privileges and invalid tokens.
 UTC avoids the Windows Java `Asia/Saigon` alias not recognized by some PostgreSQL
 images. A locked stale `target/*.jar.original` may block Boot repackage after tests
 pass; `'-Dspring-boot.repackage.skip=true'` skips only executable-jar repackaging.
-It does not skip tests. The runtime check below executes current compiled classes.
-
-## Real HTTP check with Catalog absent
-
-From each of `auction-service`, `api-gateway`, `config-service`, after compiling
-the modules, prepare dependency paths:
-
-```powershell
-mvn dependency:build-classpath '-Dmdep.outputFile=target/smoke-classpath.txt'
-```
-
-From `be-project-nexus` run:
-
-```powershell
-node docs/testing/auction-read-smoke.mjs
-```
-
-The script creates a new, throwaway PostgreSQL 18 container, launches the real
-Config Server/Gateway/auction-service on loopback ports, and never starts Catalog.
-It checks anonymous detail/list through Gateway, filter/paging/404/errors and
-protected methods, then compares every stored row before/after. It stops only its
-own Java processes and container. Logs and `http-evidence.json` go to a new temp
-folder. Optional `AUCTION_SMOKE_OUTPUT` chooses a folder and can supply module
-classpath files named `<module>-classpath.txt` there.
-
-This is real HTTP against the application and database, using **seeded snapshots**.
-Redis follows the fail-open path; no Keycloak login is required for anonymous
-reads. It proves reads are independent of Catalog, not that #141 has populated
-the snapshot through a real creation flow.
-
-## Manual demonstration after #141
-
-1. With Catalog running and #141 available, create an auction as Seller and record
-   the returned ID. Confirm the stored title/imageUrl match the source product.
-2. Stop Catalog. Call detail through Gateway without Authorization; expect 200
-   with the same saved title/imageUrl. Check list without Authorization too.
-3. Query `?status=ACTIVE&page=0&size=2`; check every status, ordering and page totals
-   against the isolated DB. Use test data or the scheduling flow to obtain ACTIVE
-   rows; #143 itself never changes an auction's status.
-4. Query an unknown UUID; expect 404 `AUCTION_NOT_FOUND`. Anonymous POST remains 401.
-
-Do not describe the seeded runtime check as this creation integration passing.
+It does not skip tests.

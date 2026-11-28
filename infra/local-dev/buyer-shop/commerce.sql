@@ -1,5 +1,5 @@
 BEGIN;
--- seed-buyer-shop.ps1 injects the current, validated catalog SKU/price snapshot here.
+-- Supply the current, validated catalog SKU/price snapshot before applying this fixture.
 -- buyer-shop-cart-manifest
 
 -- Keep expired/checked-out carts as history. A fresh cart/line uses the database's

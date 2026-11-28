@@ -410,7 +410,7 @@ class OutboxIT {
     private static String requiredEnv(String name) {
         String value = System.getenv(name);
         if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Missing " + name + "; run common-outbox/verify-integration.sh");
+            throw new IllegalStateException("Missing " + name + "; configure the disposable fixtures documented in common-outbox/README.md");
         }
         return value;
     }

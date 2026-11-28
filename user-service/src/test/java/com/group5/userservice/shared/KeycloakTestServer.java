@@ -1,7 +1,5 @@
 package com.group5.userservice.shared;
 
-import org.testcontainers.containers.Container;
-import org.testcontainers.containers.ExecConfig;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -33,7 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** A disposable Keycloak with the project realm and seed script, shared by the test JVM. */
+/** A disposable Keycloak with the project realm, configured through its Admin API for the test JVM. */
 public final class KeycloakTestServer {
     public static final String CLIENT_SECRET = random(32);
     public static final String DEMO_ADMIN = "admin@nexus.local";
@@ -70,8 +68,6 @@ public final class KeycloakTestServer {
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", ADMIN_PASSWORD)
             .withCopyFileToContainer(MountableFile.forHostPath(KEYCLOAK_DIR.resolve("realm-nexus.json")),
                     "/opt/keycloak/data/import/nexus-realm.json")
-            .withCopyFileToContainer(MountableFile.forHostPath(KEYCLOAK_DIR.resolve("seed-users.sh")),
-                    "/opt/nexus/seed-users.sh")
             .withExposedPorts(8080)
             .waitingFor(Wait.forHttp("/realms/nexus/.well-known/openid-configuration")
                     .forPort(8080)
@@ -248,24 +244,55 @@ public final class KeycloakTestServer {
     }
 
     private static void seed() {
-        try {
-            Container.ExecResult result = KEYCLOAK.execInContainer(ExecConfig.builder()
-                    .command(new String[] {"/bin/bash", "/opt/nexus/seed-users.sh", "--container"})
-                    .envVars(Map.of(
-                            "KEYCLOAK_SERVER_URL", "http://localhost:8080",
-                            "KEYCLOAK_ADMIN", ADMIN,
-                            "KEYCLOAK_ADMIN_PASSWORD", ADMIN_PASSWORD,
-                            "DEMO_ADMIN_PASSWORD", DEMO_ADMIN_PASSWORD,
-                            "DEMO_SELLER_PASSWORD", random(16),
-                            "DEMO_BUYER_PASSWORD", random(16),
-                            "KEYCLOAK_USER_SERVICE_CLIENT_SECRET", CLIENT_SECRET))
-                    .build());
-            if (result.getExitCode() != 0) {
-                throw new IllegalStateException("seed-users.sh failed: " + result.getStderr());
+        // Realm policies, SMTP, roles and privilege scopes come from the actual import.
+        // Configure only this disposable realm's credentials through Keycloak's Admin API.
+        Map<String, String> users = Map.of(
+                "68000000-0000-4000-8000-000000000001", DEMO_ADMIN,
+                "68000000-0000-4000-8000-000000000002", "seller@nexus.local",
+                "68000000-0000-4000-8000-000000000003", "buyer@nexus.local");
+        for (var user : users.entrySet()) {
+            JsonNode imported = admin("GET", "/users/" + user.getKey(), null);
+            if (!user.getValue().equals(imported.get("username").asString())) {
+                throw new IllegalStateException("Unexpected imported demo identity: " + user.getKey());
             }
-        } catch (Exception exception) {
-            throw new IllegalStateException("Cannot seed the Keycloak test realm", exception);
         }
+        for (var user : users.entrySet()) {
+            ObjectNode credential = JSON.createObjectNode()
+                    .put("type", "password")
+                    .put("value", user.getValue().equals(DEMO_ADMIN) ? DEMO_ADMIN_PASSWORD : random(16))
+                    .put("temporary", false);
+            admin("PUT", "/users/" + user.getKey() + "/reset-password", credential.toString());
+        }
+
+        ObjectNode client = JSON.createObjectNode()
+                .put("clientId", "user-service")
+                .put("enabled", true)
+                .put("publicClient", false)
+                .put("serviceAccountsEnabled", true)
+                .put("standardFlowEnabled", false)
+                .put("implicitFlowEnabled", false)
+                .put("directAccessGrantsEnabled", true)
+                .put("clientAuthenticatorType", "client-secret")
+                .put("secret", CLIENT_SECRET);
+        admin("POST", "/clients", client.toString());
+        String clientId = clientId("user-service");
+        String managementId = clientId("realm-management");
+        String accountId = admin("GET", "/clients/" + clientId + "/service-account-user", null)
+                .get("id").asString();
+        var roles = JSON.createArrayNode();
+        for (String role : List.of("manage-users", "view-users", "query-users", "view-realm",
+                "query-clients", "view-clients")) {
+            roles.add(admin("GET", "/clients/" + managementId + "/roles/" + role, null));
+        }
+        admin("POST", "/users/" + accountId + "/role-mappings/clients/" + managementId, roles.toString());
+    }
+
+    private static String clientId(String name) {
+        JsonNode clients = admin("GET", "/clients?clientId=" + name, null);
+        if (clients.size() != 1) {
+            throw new IllegalStateException("Expected one imported Keycloak client: " + name);
+        }
+        return clients.get(0).get("id").asString();
     }
 
     private static JsonNode mailpit(String method, String path) {

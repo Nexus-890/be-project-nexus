@@ -142,32 +142,28 @@ cd be-project-nexus/lib
 bash ./mvnw -pl common-outbox -am verify
 ```
 
-PostgreSQL 18 + real Kafka acceptance checks require Docker, Java 21 and Maven-wrapper
-network/cache access. Use the platform-specific script:
+PostgreSQL 18 + real Kafka acceptance checks use the `outbox-integration` Maven
+profile directly. Supply disposable PostgreSQL and Kafka fixtures, with these
+process environment variables configured before invoking Maven:
 
-Linux/macOS (Bash):
+| Variable | Fixture value |
+| --- | --- |
+| `OUTBOX_TEST_JDBC_URL` | JDBC URL for a fresh, disposable PostgreSQL 18 database |
+| `OUTBOX_TEST_DB_USERNAME` | Database fixture username |
+| `OUTBOX_TEST_DB_PASSWORD` | Database fixture password |
+| `OUTBOX_TEST_KAFKA_BOOTSTRAP_SERVERS` | Host-accessible Kafka broker address |
+| `OUTBOX_TEST_KAFKA_CONTAINER` | Disposable Kafka Docker container whose name starts with `nexus-outbox-test-` |
 
-```bash
-bash be-project-nexus/lib/common-outbox/verify-integration.sh
+From `be-project-nexus/lib`, with Java 21 and the fixtures ready:
+
+```text
+mvn -pl common-outbox -am -Poutbox-integration verify
 ```
 
-Windows (PowerShell):
-
-```powershell
-& .\be-project-nexus\lib\common-outbox\verify-integration.ps1
-```
-
-The Windows script invokes `mvnw.cmd`; start Docker Desktop with Linux containers first.
-Pass `-KafkaPort 29094` when a fixed, available broker port is needed; otherwise the
-script selects a test-only port. If the execution policy blocks a repository script, run
-PowerShell with `-ExecutionPolicy Bypass` for that one invocation rather than changing
-the machine-wide policy.
-
-Each script creates uniquely named disposable PostgreSQL/Kafka containers using
-the project's existing image versions, selects test-only ports, and removes its
-containers/volumes on exit. It stops and restarts **only its own Kafka container**
-for the outage test. Existing local development containers and databases are not
-changed. `OUTBOX_TEST_KAFKA_PORT` can select the test broker's host port.
+The outage case stops and restarts the supplied Kafka container. Use an isolated
+container and database for this suite; the test owns its database tables. Remove
+those disposable fixtures after Maven completes. Reports and query-plan output
+are generated under the ignored `common-outbox/target/` directory.
 
 The `outbox-integration` Maven profile runs Failsafe `OutboxIT`; missing fixture
 environment variables fail the suite rather than silently skipping it. It checks:

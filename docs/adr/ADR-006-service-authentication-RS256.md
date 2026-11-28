@@ -123,14 +123,6 @@ deployment overrides and the distinction from platform/legacy issuance settings.
 Gateway and common-security tests use Keycloak-shaped RS256 tokens, require the
 realm issuer and audience, reject legacy keys, and preserve flat authorities.
 
-The live acceptance harness in `docs/security-keycloak/test-token-trust.py` starts
-isolated Keycloak/Postgres and real Config Server, Catalog and Gateway processes.
-It authenticates the seeded seller via authorization code + PKCE, creates a
-product through Gateway (**201**, persisted by Catalog), and checks legacy-key
-and Keycloak-without-audience rejection (**401**) at both Gateway and Catalog.
-See its adjacent README for prerequisites and evidence. No mocked business
-upstream can satisfy this acceptance check.
-
 ## Retained design detail and original SRS privilege matrix
 
 The complete pre-Keycloak ADR from the develop baseline is retained below for

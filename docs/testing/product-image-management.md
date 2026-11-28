@@ -20,8 +20,8 @@ Prerequisite: #122 / MR !88, already merged into develop.
   PRODUCT.UPDATE. Errors are Problem Details with named CATALOG_* business codes.
 - V7 seeds one image per V3 demo product. V5 and V6 already exist, so their applied
   checksums are preserved. `infra/local-dev/seed-images` contains the JPEGs,
-  deterministic manifest and sources; `provision-product-images.ps1` provisions
-  matching bytes without overwriting different existing objects.
+  deterministic manifest and sources. Product images can be uploaded through the
+  authenticated product-image API.
 
 ## Verification — 2026-10-30, Java 21, UTC
 

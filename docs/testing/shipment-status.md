@@ -166,3 +166,31 @@ Runtime verification executed on 2026-11-11 using Java 21.0.12.1:
 - Kafka 4.3.1 integration tests sent real duplicate OrderPaid and OrderCancelled messages, waited for committed offsets, and verified the relayed shipment event identity, order key, trace and history/version correlation.
 - GHN HTTP adapter tests used a local HTTP fixture. No live GHN sandbox booking or cancellation was performed.
 - No code comments were added. Work is on `ngothanhtu8989/feature/203-be-shipment-status-webhook-poller-manual-update`, based on local #202 commit `66063d1`, with the #201 carrier foundation already present in that branch.
+
+## GHN status mapping
+
+| GHN status | Internal status | Event |
+| --- | --- | --- |
+| `ready_to_pick` | `CREATED` | `ShipmentStatusUpdated` |
+| `picking` | `PICKING` | `ShipmentStatusUpdated` |
+| `money_collect_picking` | `PICKING` | `ShipmentStatusUpdated` |
+| `picked` | `SHIPPED` | `ShipmentPickedUp` |
+| `storing` | `IN_TRANSIT` | `ShipmentInTransit` |
+| `sorting` | `IN_TRANSIT` | `ShipmentInTransit` |
+| `transporting` | `IN_TRANSIT` | `ShipmentInTransit` |
+| `delivering` | `OUT_FOR_DELIVERY` | `ShipmentStatusUpdated` |
+| `money_collect_delivering` | `OUT_FOR_DELIVERY` | `ShipmentStatusUpdated` |
+| `delivered` | `DELIVERED` | `ShipmentDelivered` |
+| `delivery_fail` | `DELIVERY_FAILED` | `ShipmentFailed` |
+| `exception` | `DELIVERY_FAILED` | `ShipmentFailed` |
+| `lost` | `DELIVERY_FAILED` | `ShipmentFailed` |
+| `damage` | `DELIVERY_FAILED` | `ShipmentFailed` |
+| `scrap` | `DELIVERY_FAILED` | `ShipmentFailed` |
+| `waiting_to_return` | `RETURNING` | `ShipmentStatusUpdated` |
+| `return` | `RETURNING` | `ShipmentStatusUpdated` |
+| `return_transporting` | `RETURNING` | `ShipmentStatusUpdated` |
+| `return_sorting` | `RETURNING` | `ShipmentStatusUpdated` |
+| `returning` | `RETURNING` | `ShipmentStatusUpdated` |
+| `return_fail` | `RETURNING` | `ShipmentStatusUpdated` |
+| `returned` | `RETURNED` | `ShipmentReturned` |
+| `cancel` | `CANCELLED` | `ShipmentCancelled` |

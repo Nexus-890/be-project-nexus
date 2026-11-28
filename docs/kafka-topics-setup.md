@@ -5,7 +5,7 @@ Tài liệu này dùng sau khi đã đọc `docs/kafka-kraft.md`. File KRaft gi�
 ## Chạy nhanh trên máy mỗi developer
 
 1. Điền `infra/local-dev/.env` một lần (xem ví dụ ở mục **Chuẩn bị local infra**).
-2. Trong `be-project-nexus\infra\local-dev`, chạy `docker compose --profile debug up -d`. Compose tự tạo 6 topic, mỗi topic 1 partition; **không cần chạy `.ps1`**.
+2. Trong `be-project-nexus\infra\local-dev`, chạy `docker compose --profile debug up -d`. Compose tự tạo 6 topic, mỗi topic 1 partition.
 3. Chọn một trong hai đường demo: **normal + PostgreSQL** ở mục [Demo với DB](#demo-giữa-hai-service-chạy-bình-thường-với-postgresql), hoặc **`kafka-smoke`** ở mục [Smoke flow](#chạy-smoke-flow-trong-project) để kiểm tra Kafka nhanh mà không cần DB/Eureka.
 4. POST message từ Commerce rồi GET ở Notification theo endpoint của đường demo đã chọn.
 5. Mở `http://localhost:18090` → **Topics** → `nexus.training.integration.v1` → **Messages** để xem cùng `eventId`, partition, offset.
@@ -16,7 +16,7 @@ Tài liệu này dùng sau khi đã đọc `docs/kafka-kraft.md`. File KRaft gi�
 
 - Kafka chạy bằng `infra/local-dev/compose.yaml`, không có ZooKeeper.
 - Topic contract local nằm ở `infra/local-dev/kafka/topics.conf`.
-- Compose tự chạy one-shot service `kafka-init`, service này chạy `infra/local-dev/create-topics.sh` để tạo/validate topic từ `topics.conf`; developer không cần chạy script hằng ngày.
+- Compose tự chạy one-shot service `kafka-init`, service này dùng Kafka CLI trong container để tạo/validate topic từ `topics.conf`; developer không cần chạy script hằng ngày.
 - Năm business topic, mỗi service sở hữu domain một topic; chưa có handler domain thật.
 - Hai flow demo độc lập cùng dùng topic `nexus.training.integration.v1`:
   - producer: `commerce-service`
@@ -113,7 +113,7 @@ docker compose --profile debug up -d
 docker compose ps -a kafka kafka-init kafka-ui
 ```
 
-`kafka-init` là container one-shot dùng cùng image `apache/kafka:4.3.1`. Nó chạy `create-topics.sh`: đợi broker healthy, đọc `kafka/topics.conf`, tạo topic còn thiếu, rồi validate partition/RF/config. Trạng thái `Exited (0)` là bình thường: init đã xong, không phải service bị crash.
+`kafka-init` là container one-shot dùng cùng image `apache/kafka:4.3.1`. Nó dùng Kafka CLI trong container: đợi broker healthy, đọc `kafka/topics.conf`, tạo topic còn thiếu, rồi validate partition/RF/config. Trạng thái `Exited (0)` là bình thường: init đã xong, không phải service bị crash.
 
 Kafka UI:
 
@@ -138,14 +138,10 @@ docker compose logs kafka-init
 docker compose ps -a kafka-init
 ```
 
-Nếu chỉ muốn check thủ công, wrapper PowerShell/Bash là diagnostic tool, không phải bước startup thường ngày:
+Kiểm tra trực tiếp bằng Kafka CLI:
 
 ```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -File .\kafka\provision-topics.ps1 -CheckOnly
-```
-
-```bash
-./kafka/provision-topics.sh --check-only
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
 ```
 
 Manifest `topics.conf` giữ một danh sách topic duy nhất, ví dụ format:

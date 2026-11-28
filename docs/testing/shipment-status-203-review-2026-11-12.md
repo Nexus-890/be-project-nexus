@@ -61,8 +61,6 @@ Postman chạy với shipment-service, PostgreSQL và Kafka thật trong môi tr
 
 Log lần tiếp tục ở `D:/KyOJT/tmp/issue203-resume-20261112/`: `postman-verified.log`, `sql-evidence.csv`, `frontend-unit-final.log`, các log `browser-orders-*` cùng ảnh/context được lưu riêng. Log Maven tổng ở `D:/KyOJT/tmp/issue203-full-verify.log`; log build FE ở `D:/KyOJT/tmp/issue203-fe-build-webpack-retry.log`.
 
-Postman environment bàn giao giữ bốn token trống. Người dùng tự login, import collection/environment trong `shipment-status-203/postman`, chạy Setup rồi các folder nghiệp vụ. Kết quả 101 request/480 assertion ngày 11/11 trong tài liệu cũ là lịch sử trước khi đồng bộ #206.
-
 Sau lượt xác minh, kit đã khởi động lại với issuer/JWKS Keycloak thật, fixture được seed lại, JWKS/JWT tạm đã dừng/xóa. Tracking không có bearer trả 401.
 
 Cấu hình Playwright tạm dùng Webpack và script biên dịch sẵn route được lưu trong thư mục log, sau đó gỡ khỏi source FE. Không commit hoặc push thay đổi trong lượt tiếp tục này.

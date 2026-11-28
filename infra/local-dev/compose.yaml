@@ -268,39 +268,6 @@ services:
     networks:
       - nexus-network
 
-  # Explicit password provisioning: .\keycloak\seed-users.ps1 on Windows
-  auth-seed:
-    profiles: ["tools"]
-    image: quay.io/keycloak/keycloak:26.7.5
-    entrypoint: ["/bin/bash", "/opt/nexus/seed-users.sh", "--container"]
-    environment:
-      KEYCLOAK_SERVER_URL: http://auth-service:8080
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
-      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-}
-      DEMO_SELLER_PASSWORD: ${DEMO_SELLER_PASSWORD:-}
-      DEMO_BUYER_PASSWORD: ${DEMO_BUYER_PASSWORD:-}
-      KEYCLOAK_USER_SERVICE_CLIENT_SECRET: ${KEYCLOAK_USER_SERVICE_CLIENT_SECRET:-}
-      KEYCLOAK_NOTIFICATION_SERVICE_CLIENT_SECRET: ${KEYCLOAK_NOTIFICATION_SERVICE_CLIENT_SECRET:-}
-      KEYCLOAK_SMTP_HOST: ${KEYCLOAK_SMTP_HOST:-mailpit}
-      KEYCLOAK_SMTP_PORT: ${KEYCLOAK_SMTP_PORT:-1025}
-      KEYCLOAK_SMTP_FROM: ${KEYCLOAK_SMTP_FROM:-no-reply@nexus.local}
-      KEYCLOAK_CONFIG_SERVICE_CLIENT_SECRET: ${KEYCLOAK_CONFIG_SERVICE_CLIENT_SECRET:-}
-      AUCTION_RATING_CLIENT_SECRET: ${AUCTION_RATING_CLIENT_SECRET:-}
-      CATALOG_RATING_CLIENT_SECRET: ${CATALOG_RATING_CLIENT_SECRET:-}
-      ORDER_CATALOG_COST_CLIENT_SECRET: ${ORDER_CATALOG_COST_CLIENT_SECRET:-}
-    volumes:
-      - ./keycloak/seed-users.sh:/opt/nexus/seed-users.sh:ro
-      - ./keycloak/auction-rating-client.json:/opt/nexus/auction-rating-client.json:ro
-      - ./keycloak/catalog-rating-client.json:/opt/nexus/catalog-rating-client.json:ro
-      - ./keycloak/commerce-cost-client.json:/opt/nexus/commerce-cost-client.json:ro
-    depends_on:
-      auth-service:
-        condition: service_healthy
-    restart: "no"
-    networks:
-      - nexus-network
-
   kafka:
     image: apache/kafka:4.3.1
     container_name: nexus-kafka
@@ -343,14 +310,77 @@ services:
   # Exited (0) is expected; this is not another broker or controller.
   kafka-init:
     image: apache/kafka:4.3.1
-    entrypoint: ["/bin/bash", "/opt/nexus/create-topics.sh"]
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -euo pipefail
+        partitions=
+        replicas=
+        configs=()
+        topics=()
+        declare -A seen=()
+        while IFS= read -r line || [ -n "$$line" ]; do
+          line=$${line%$$'\r'}
+          [[ "$$line" =~ ^[[:space:]]*(#|$$) ]] && continue
+          IFS='|' read -r kind name value rest <<< "$$line"
+          case "$$kind" in
+            default)
+              [[ "$$line" =~ ^default\|(partitions|replication.factor)\|[1-9][0-9]*$$ ]] || exit 1
+              [ "$${#value}" -le 10 ] && [ "$$value" -le 2147483647 ] || exit 1
+              case "$$name" in
+                partitions) partitions=$$value ;;
+                replication.factor) replicas=$$value ;;
+                *) echo "Unknown Kafka topic default: $$name" >&2; exit 1 ;;
+              esac ;;
+            config)
+              [[ "$$line" =~ ^config\|[A-Za-z0-9._-]+\|[^\|,\;]+$$ ]] || exit 1
+              configs+=("$$name=$$value") ;;
+            topic)
+              [[ "$$line" =~ ^topic\|[A-Za-z0-9._-]+\|[^\|]+\|[^\|]+\|(active|proposed|demo)\|[^\|]+$$ ]] || exit 1
+              [[ "$${#name}" -le 249 && "$$name" != . && "$$name" != .. ]] || exit 1
+              topics+=("$$name") ;;
+            *) echo "Invalid Kafka topic manifest record: $$kind" >&2; exit 1 ;;
+          esac
+          if [ -n "$${seen[$$kind/$$name]+present}" ]; then
+            echo "Duplicate Kafka topic manifest entry: $$kind/$$name" >&2
+            exit 1
+          fi
+          seen[$$kind/$$name]=1
+        done < /opt/nexus/kafka/topics.conf
+        [ -n "$$partitions" ] && [ -n "$$replicas" ] && [ "$${#topics[@]}" -gt 0 ] || exit 1
+        [ -n "$${seen[config/cleanup.policy]+present}" ] && [ -n "$${seen[config/retention.ms]+present}" ] || exit 1
+        args=()
+        for config in "$${configs[@]}"; do args+=(--config "$$config"); done
+        for topic in "$${topics[@]}"; do
+          if [ "$$KAFKA_TOPICS_CHECK_ONLY" != true ]; then
+            timeout 60 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+              --create --if-not-exists --topic "$$topic" --partitions "$$partitions" \
+              --replication-factor "$$replicas" "$${args[@]}"
+          fi
+          description=$$(timeout 60 /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server kafka:9092 --describe --topic "$$topic")
+          summary=$${description%%$$'\n'*}
+          partition_pattern="PartitionCount:[[:space:]]+$$partitions([[:space:]]|$$)"
+          replica_pattern="ReplicationFactor:[[:space:]]+$$replicas([[:space:]]|$$)"
+          if ! [[ "$$summary" =~ $$partition_pattern && "$$summary" =~ $$replica_pattern ]]; then
+            echo "Kafka topic $$topic has unexpected partitions or replication factor" >&2
+            exit 1
+          fi
+          actual_configs=$${summary##*Configs: }
+          for config in "$${configs[@]}"; do
+            if [[ ",$$actual_configs," != *",$$config,"* ]]; then
+              echo "Kafka topic $$topic has unexpected configuration: $$config" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' "$$summary"
+        done
 
     environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPICS_CHECK_ONLY: ${KAFKA_TOPICS_CHECK_ONLY:-false}
 
     volumes:
-      - ./create-topics.sh:/opt/nexus/create-topics.sh:ro
-      - ./kafka:/opt/nexus/kafka:ro
+      - ./kafka/topics.conf:/opt/nexus/kafka/topics.conf:ro
 
     depends_on:
       kafka:

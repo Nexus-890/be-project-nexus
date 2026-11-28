@@ -5,18 +5,9 @@ Spring/Jackson decoder, and `CartService` against a Postman CLI simulation.
 Only the cart repositories are mocked. No catalog process, database, discovery
 server, Postman account, or external credentials are needed.
 
-Prerequisites: Java 21, Maven, PowerShell 7, Postman CLI 1.70+ (verified with
+Prerequisites: Java 21, Maven, Postman CLI 1.70+ (verified with
 1.73.0), and installed shared libraries (`mvn -f be-project-nexus/lib/pom.xml install`
 from the repository root).
-
-```powershell
-pwsh -File be-project-nexus/infra/contract-simulation/verify-catalog-envelope.ps1
-```
-
-Use `-Port 4959` if 4958 is occupied, or `-MavenCommand <path-to-mvn.cmd>`.
-The runner starts a hidden local simulation on the explicit port, waits for its
-`listening` event, runs `CatalogEnvelopeHttpTest`, checks the actual dependency
-request log, and stops its own process tree. Logs stay under ignored `target/`.
 
 The test is opt-in so a normal service `verify` does not require a mock server.
 To run it against an already-started simulation:

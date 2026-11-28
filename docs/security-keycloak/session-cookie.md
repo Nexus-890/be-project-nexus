@@ -90,7 +90,7 @@ check happens, and the same setting stays harmless.
 
 - `revokeRefreshToken=true` and `refreshTokenMaxReuse=0`: every refresh returns a new refresh token and the
   old one stops working. Using an old one again is treated as theft and Keycloak ends the session. The realm
-  file sets it for a new realm; `seed-users.sh` sets it on a realm that already exists.
+  file sets it for a new realm; apply the same settings in the Admin Console for an existing realm.
 - The cookie lives as long as Keycloak's refresh token. Today that follows `ssoSessionIdleTimeout` (1 hour).
 
 ## Several tabs

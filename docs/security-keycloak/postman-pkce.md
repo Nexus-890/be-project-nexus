@@ -100,11 +100,6 @@ and repeat the valid create request: expect **403** because BUYER lacks
 `PRODUCT.CREATE`. Sign out of the seller's Keycloak browser session before
 requesting the buyer token so SSO does not silently reuse the seller account.
 
-For repeatable old-key and genuine no-audience **401** checks, run
-`test-token-trust.py` as described in the [acceptance guide](README.md). It tests
-Gateway and direct Catalog without modifying the team's realm or exposing tokens.
-Editing a JWT payload breaks its signature and does not isolate audience validation.
-
 ## Troubleshooting
 
 | Result | Check |

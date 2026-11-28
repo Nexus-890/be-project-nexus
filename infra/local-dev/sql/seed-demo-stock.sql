@@ -1,4 +1,4 @@
--- #133: executed by seed-demo-stock.ps1 after both services have migrated.
+-- #133: optional local stock fixture; apply only after both services have migrated.
 -- UUID input is a validated JSON array exported by the read-only catalog query.
 -- This is not a Flyway migration: catalogue V4 UUIDs vary by database.
 BEGIN;

@@ -134,26 +134,6 @@ Chỉ danh mục province và ward đã tải thành công, validate cấu trúc
 
 Sau khi cập nhật source/config cho hai property mới, build lại và khởi động lại shipment-service để dùng code mới. Config Server của dự án đọc native classpath: khi chạy từ JAR, cần build/resource-copy và khởi động lại config-service để phục vụ YAML mới, trừ khi môi trường IDE đã đồng bộ resources tương ứng. Thêm/sửa `.env` không tự nạp lại bean đã chạy. Không tăng deadline tổng tùy ý để che một lỗi đường truyền; ghi đúng cấu hình thực tế khi test.
 
-## Smoke qua gateway với GHN sandbox
-
-Khởi động config-service, discovery-service, catalog-service, shipment-service và gateway theo cấu hình môi trường. Lấy một JWT hợp lệ có `SHIPPING.QUOTE` bằng luồng đăng nhập hiện có; truyền JWT vào process environment, không ghi vào file request hoặc commit. Lưu body quote có người nhận và địa chỉ đã xác minh vào file JSON ngoài Git.
-
-```powershell
-$env:SHIPPING_SMOKE_ENABLED = 'true'
-$env:SHIPPING_SMOKE_BASE_URL = 'http://127.0.0.1:8080'
-$env:SHIPPING_SMOKE_CARRIER = 'GHN'
-$env:SHIPPING_SMOKE_QUOTE_FILE = 'D:/KyOJT/tmp/shipping-quote-request.json'
-node docs/testing/shipping-sandbox-smoke.mjs
-```
-
-`SHIPPING_SMOKE_TOKEN` phải được thiết lập trước bằng JWT có quyền. Script không đọc hoặc gửi GHN token; các API địa giới được gọi không có `Authorization`. Script kiểm tra mã v3 chuẩn, page, phường của hai tỉnh không bị trộn, missing provinceCode trả 400, carrier yêu cầu JWT, quote có fee/ETA hợp lệ và serviceType thuộc enum đúng ngưỡng cân nặng. Chỉ ghi tên bước, PASS/FAIL và mã kiểm chứng; không ghi token, tên người nhận, số điện thoại, địa chỉ, body hoặc thông tin lỗi upstream. Dùng `SHIPPING_SMOKE_CARRIER=FAKE` để kiểm tra wiring local không thay thế nghiệm thu sandbox.
-
-Có thể dùng `SHIPPING_SMOKE_BASE_URL=http://127.0.0.1:8088` để đối chiếu trực tiếp shipment-service, nhưng kết quả đó không thay thế public paths qua gateway. Script cần tối thiểu hai tỉnh có dữ liệu để kiểm chứng lọc cha-con. Bộ fake có hai nhánh fixture đáp ứng điều kiện này.
-
-Nếu TC05/TC18 nhận `SHIPMENT_CIRCUIT_OPEN` sau các lần timeout, dừng gửi dồn. Chờ hết open window đang cấu hình, mặc định 30 giây, rồi thử lại một lần; hoặc khởi động lại shipment-service khi đã cần nạp code/config mới. Khởi động lại làm mất cache và trạng thái breaker trong bộ nhớ, nên không được dùng để báo rằng breaker tự hồi phục thành công. TC18 vẫn phải trả 400 địa giới sai trước preview khi master data hợp lệ đã tải được; lỗi vận chuyển không phải bằng chứng hierarchy validation đã đạt.
-
-Khi ghi bằng chứng nghiệm thu, lưu commit/build, mode, deadline/retry/breaker configuration và kết quả từng bước. Không ghi secret hoặc thông tin người nhận. Chỉ đánh dấu sandbox AC đạt sau khi chạy với `GHN` thật và nhận fee/ETA thật. Nếu thiếu credential hoặc môi trường, ghi rõ phần chưa chạy.
-
 ## Bàn giao checkout và giới hạn bằng chứng
 
 Phạm vi người dùng đã chốt: #201 hoàn thành adapter/API shipping và tài liệu bàn giao; FE #150/#151 nhận yêu cầu chuyển hai cấp, còn sửa checkout BE thuộc issue riêng người dùng sẽ tạo. Issue đó sẽ xử lý district legacy trong preview/order, recipient/parcel và shippingFee/total tin cậy. Các dependency này đã được ghi nhận, không yêu cầu #201 chờ checkout triển khai xong. Không coi shippingFee null là miễn phí. Create/tracking/webhook thuộc #202/#203.
