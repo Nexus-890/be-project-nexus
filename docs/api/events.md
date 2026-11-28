@@ -251,7 +251,7 @@ SMS stay outside #259. Outbid remains the separate R2 #253 event.
 
 At the 2026-11-15 issue check, #172 and #208 are still open. The templates support
 their contracts; that does not claim their publishers are merged or that a live
-winner/timeout flow has passed. See [the #259 verification runbook](../testing/event-email-notifications.md).
+winner/timeout flow has passed. See [the email event contract](event-email-notifications.md).
 
 ## Event inventory
 
@@ -5790,7 +5790,7 @@ The payload uses the same history/version/source/actor fields as ShipmentPickedU
 }
 ```
 
-#211 requires typed old/new values and actor for #192 audit. Topic remains `none`; the Config Server state file stores the same pending eventId across retry/restart. The internal receiver verifies HMAC-SHA256 using CONFIG_AUDIT_SHARED_SECRET, requires SystemConfigUpdated, and writes through EventLogRecorder with source_topic null. The existing event_id unique constraint deduplicates a lost ACK/replay. Configuration and a remote recorder are not one SQL transaction. See [the runbook](../testing/admin-user-management.md) for persistent disk, refresh, crash recovery and deployment requirements.
+#211 requires typed old/new values and actor for #192 audit. Topic remains `none`; the Config Server state file stores the same pending eventId across retry/restart. The internal receiver verifies HMAC-SHA256 using CONFIG_AUDIT_SHARED_SECRET, requires SystemConfigUpdated, and writes through EventLogRecorder with source_topic null. The existing event_id unique constraint deduplicates a lost ACK/replay. Configuration and a remote recorder are not one SQL transaction. See [the runbook](../operations/admin-user-management.md) for persistent disk, refresh, crash recovery and deployment requirements.
 
 ### SystemHealthCheckFailed
 
@@ -6981,7 +6981,7 @@ See [the #208 runtime/test walkthrough](../testing/second-chance-offers.md). The
 
 UserRegistered, UserPasswordChanged and UserUnlocked use `nexus.user.events`, aggregateId/Kafka key `userId`, and the standard EventEnvelope. Their payloads contain UUID `userId`, UUID `actorId` and a UTC timestamp: `registeredAt`, `changedAt` or `unlockedAt`, respectively. UserRegistered additionally contains the assigned fixed `roles` array. The user-service common-outbox write shares the profile transaction. These are administrative audit records; password values, hashes, reset tokens and complete profile/contact data are excluded. All three are included in the notification audit view through a new migration; previous authentication event deferrals do not suppress these administrative actions.
 
-For password/unlock remote success followed by a local commit failure, user-service retains an independent identity-operation journal. Its recovery worker emits the original UserPasswordChanged/UserUnlocked fact with additional `operationId`, `reconciled=true`, `profileReconciled`, and `remoteConfirmedAt` metadata. `changedAt`/`unlockedAt` is the audit recovery time in this case; `remoteConfirmedAt` records the confirmed remote response time. The outbox write and journal completion/review state commit together, so recovery emits at most one fact for that operation. The worker never repeats the password/unlock HTTP call. An unconfirmed remote result is retained for manual reconciliation and does not emit a successful event. See [the administrative recovery runbook](../testing/admin-user-management.md).
+For password/unlock remote success followed by a local commit failure, user-service retains an independent identity-operation journal. Its recovery worker emits the original UserPasswordChanged/UserUnlocked fact with additional `operationId`, `reconciled=true`, `profileReconciled`, and `remoteConfirmedAt` metadata. `changedAt`/`unlockedAt` is the audit recovery time in this case; `remoteConfirmedAt` records the confirmed remote response time. The outbox write and journal completion/review state commit together, so recovery emits at most one fact for that operation. The worker never repeats the password/unlock HTTP call. An unconfirmed remote result is retained for manual reconciliation and does not emit a successful event. See [the administrative recovery runbook](../operations/admin-user-management.md).
 
 ### Commerce event retry and DLT
 

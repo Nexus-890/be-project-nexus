@@ -1,8 +1,7 @@
 # Admin users and system configuration — #211
 
-Sources: SRS 2.6/3.1.1, endpoint catalogue USR-04/07–11, ROL-02/03/06,
-SYS-01/02, live issue #211 and MR !176 (14 November 2026). The issue combines
-the previous #217 scope. The implementation starts at develop `09b3cf6f`.
+Operational behavior for user administration, identity recovery and persistent
+system configuration.
 
 ## User administration
 
@@ -87,9 +86,8 @@ be established, retain the record for manual resolution. REVIEW_REQUIRED needs
 an owner decision against the current profile; do not overwrite newer account
 state or manufacture a second successful operation.
 
-This implements durable recording and reconciliation, not strict distributed
-rollback. The issue's original “neither changed” criterion still requires the
-responsible owner's approval of this recovery behavior before approval/merge.
+Recovery uses durable recording and reconciliation. Keycloak and PostgreSQL
+do not participate in a distributed rollback.
 
 The imported realm adds `passwordHistory(1)` to reject reusing the current
 password. Existing realms must apply this policy through their normal Keycloak
@@ -161,110 +159,8 @@ it does not import the developer `.env` file. Configure the same secret for both
 processes; setting it only in the notification `.env` is insufficient.
 No new Kafka topic or cross-service SQL access is introduced.
 
-## Migration upgrade after develop integration
+## Identity journal migration
 
-The user-service chain keeps develop's `V8__seller.sql` and adds the identity
-operation journal as `V9__admin_identity_operation_journal.sql`. The journal SQL
-body is unchanged; existing develop migrations must retain their bytes/checksums.
-The chain has versions 1, 3, 4, 5, 6, 7, 8 and 9; V2 is intentionally absent.
-
-`SellerMigrationTest` checks a fresh chain and an upgrade from develop V8. The
-upgrade seeds a nonempty seller profile, snapshots every users/seller column and
-the complete Flyway history, requires exactly one V9 migration, and verifies that
-the snapshots and all prior history entries remain unchanged. Both paths run
-Flyway validate and then require zero migrations on rerun. The preexisting V7
-upgrade and `EnumMigrationTest` retain coverage of seller and enum compatibility.
-Byte equality of V1–V8 against the exact merged develop commit is checked during
-conflict-resolution verification, separately from these database assertions.
-
-The PostgreSQL test helper defaults to a disposable PostgreSQL 18 container. An
-isolated database can instead be selected with `admin.test.jdbc-url`,
-`admin.test.username` and `admin.test.password`; this skips container startup and
-uses the same properties as `AdminUserTransactionTest`. Use a new disposable test
-database for a run, since the tests own and write their named schemas.
-
-```powershell
-# In user-service, with JDK 21 and the isolated PostgreSQL test database available
-.\mvnw.cmd '-Duser.timezone=UTC' '-Dtest=SellerMigrationTest,EnumMigrationTest,AdminUserTransactionTest' test
-```
-
-Conflict-resolution verification on 16 November 2026 against develop `d8dbe681`:
-all seven existing user-service SQL files match develop; the journal is a 100%
-rename from V8 to V9. Local checks passed: 93 Admin/User tests (including 23
-PostgreSQL transaction/recovery), five migration/enum tests, six seller persistence
-tests and four seller controller tests. The controller tests passed on a separate
-rerun after excluding event/consumer auto-configuration from their MVC-only context.
-Gateway tests passed 88, contract inventory passed 153 operations, and user/config
-OpenAPI lint passed. PostgreSQL 18 used a disposable database; no real Keycloak,
-full running-stack acceptance or remote CI success is claimed for this resolution.
-
-## Validation
-
-Use JDK 21 and install `lib` before building services. Unit and HTTP fixtures use
-controlled Keycloak responses or a JWT decoder fixture; they do not certify a
-deployed Keycloak realm. PostgreSQL transaction regressions use an isolated test
-database, not user_db from the developer's running stack.
-
-```powershell
-# In lib
-.\mvnw.cmd install -DskipTests
-# In user-service
-.\mvnw.cmd test -Dtest=AdminUserServiceTest,AdminUserControllerSecurityTest,KeycloakAdminClientHttpTest,AdminUserTransactionTest
-# In config-service
-.\mvnw.cmd test
-# In notification-service
-.\mvnw.cmd test -Dtest=RetryPolicyTest,RetryPolicyRefreshTest,SystemConfigAuditControllerTest
-# In api-gateway
-.\mvnw.cmd test
-# In backend root
-node docs/api/check-contract.mjs
-```
-
-Verified on 14 November 2026 with JDK 21: full user-service verify 227 tests,
-full config-service verify 36, full gateway 85; notification audit integration
-10, retry/HMAC focused 9 and actual actuator HTTP refresh 2. All passed without
-failures, errors or skips. Shared libraries install/tests also passed. A final
-registry boundary check rejects MAX_PRODUCT_IMAGES above 32767.
-
-The user suite includes actual PostgreSQL 18 and Keycloak 26.7 HTTP operations,
-PKCE sign-in after password change/unlock, sign-in rejection after deletion, and
-SQL commit-failure compensation. Notification audit tests send Kafka records,
-verify PostgreSQL audit rows/API visibility and deduplicate a replay. The retry
-HTTP test rereads a controlled ConfigData file through the real Cloud refresh
-endpoint and retains the existing policy/application context. A separate booted
-Config Server test verifies native HTTP source overlays and service isolation.
-
-The isolated Keycloak script also passed service-account permissions (65 client
-roles), repeat seed, password history and manual brute-force unlock with PKCE.
-It explicitly skips natural recovery after the full 15-minute lockout; that is
-not needed to verify administrative unlocking. Test resources belong to isolated
-projects/databases. No production realm or developer database was reset.
-
-OpenAPI user/config lint passes with no warnings, and check-contract matches
-111 delivered operations. Execution logs are under D:\GitLab\log\admin211-*.
-These are local results; no remote CI pass is implied.
-
-
-## Primary local project verification
-
-The implementation and tests are also installed in the developer project
-`D:\GitLab\hcm26_cpl_java_11_group_5`. This is the source checkout used for
-local development and IntelliJ runs. The initial isolated publication did not
-populate this checkout; the follow-up applied only #211 changes, preserved
-existing issue work, and reran the checks in this exact local directory.
-
-Primary verification on 14 November 2026: user-service clean compilation and
-verify 227 PASS; config-service verify 36 PASS; gateway verify 83 PASS; notification retry/HMAC/HTTP
-refresh 11 PASS and actual Kafka/PostgreSQL event-log integration 10 PASS.
-Docker was initially stopped; those setup failures were superseded by the
-successful runs after starting Docker Desktop. No developer database, Docker
-image or volume was reset.
-
-Logs: admin211-primary-user-verify-docker.log, admin211-local-config-verify.log,
-admin211-local-notification-unit-http.log and admin211-local-notification-eventlog.log
-under `D:\GitLab\log`. Local contract inventory has 97 delivered operations
-because this integration checkout carries its existing service scope.
-
-Workflow: make changes and run tests in this primary local project first, then
-publish only the changes belonging to the exact issue MR branch. Preserve
-other issues and their staging when shared files need updates.
+The identity operation journal is introduced by
+`V9__admin_identity_operation_journal.sql`, after `V8__seller.sql`. Applied
+migrations must retain their bytes and checksums.

@@ -33,7 +33,7 @@ the SUCCESS transaction, funds every instruction and writes one group confirmati
 in the same payment transaction. Amount mismatches and unpayable sessions store
 UNRECONCILED receipts without a confirmation. Outgoing transfers are acknowledged
 without funding. Commerce processes CheckoutPaymentConfirmed asynchronously.
-See [checkout payment confirmation](checkout-payment-confirmation.md) for the
+See [checkout payment confirmation](../api/checkout-payment-confirmation.md) for the
 payment/commerce checks. A supplied invalid bearer token can still be rejected
 by shared security; provider checks should omit the bearer header.
 
