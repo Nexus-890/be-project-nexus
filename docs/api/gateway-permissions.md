@@ -190,6 +190,7 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/orders/{id}/shipping-confirmation` | POST | CHECKOUT.START | #172 — BUYER winner only; PENDING auction order and linked hold; same-address replay |
 | `/api/v1/payments` | POST | CHECKOUT.START | #121 — Buyer reads own order group's immutable payment session |
 | `/api/v1/orders/{id}/history` | GET | ORDER.VIEW | #116 — Order state machine and status history |
+| `/api/v1/orders/dead-letters/replay` | POST | Roles: ADMIN | Commerce DLT replay — lists `nexus.commerce.dlq` or republishes named events to their original topic with the original key; actor logged |
 | `/api/v1/orders` | GET | ORDER.LIST | #117 — Order read endpoints; the caller's own orders only |
 | `/api/v1/orders/manage` | GET | ORDER.LIST | #190 — All orders; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/orders/sales` | GET | ORDER.LIST | #190 — Seller orders; service additionally requires SELLER and JWT seller ownership |

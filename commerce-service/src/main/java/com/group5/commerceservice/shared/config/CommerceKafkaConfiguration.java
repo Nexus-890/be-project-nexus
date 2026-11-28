@@ -51,6 +51,12 @@ public class CommerceKafkaConfiguration {
         return new KafkaTemplate<>(factory);
     }
 
+    @Bean(defaultCandidate = false)
+    KafkaTemplate<byte[], byte[]> commerceDeadLetterReplayTemplate(KafkaProperties properties) {
+        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(properties.buildProducerProperties(),
+                new ByteArraySerializer(), new ByteArraySerializer()));
+    }
+
     @Bean
     DeadLetterPublishingRecoverer commerceDeadLetterRecoverer(
             @Qualifier("commerceDeadLetterTemplate") KafkaTemplate<String, Object> template) {

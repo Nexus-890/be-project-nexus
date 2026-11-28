@@ -7675,6 +7675,69 @@ paths:
             example:
               status: "PAID"
               reason: "Payment verified"
+  /api/v1/orders/dead-letters/replay:
+    post:
+      tags: [Orders]
+      operationId: replayCommerceDeadLetters
+      summary: "List or replay Commerce dead letters"
+      description: "ADMIN role required at the gateway and the service. Reads `nexus.commerce.dlq` from the beginning on every call (at most 1000 records; `truncated` is true beyond that) and never commits DLT offsets. `dryRun=true` lists the latest dead letter of each event, optionally narrowed to `eventIds`. `dryRun=false` needs `eventIds` (1-100) and republishes each named event to its original topic with the original key, value and non-DLT headers, so the Commerce consumer sees the same eventId and its processed-event marker keeps the replay idempotent. Other consumer groups of the original topic also receive the copy and rely on their own eventId deduplication. Only `nexus.auction.events`, `nexus.payment.events`, `nexus.inventory.events` and `nexus.shipment.events` are replayable; others return `UNSUPPORTED_TOPIC`. A failed send returns `FAILED` for that event and the call continues. Event ids missing from the DLT are listed in `notFound`. The replay and its actor are logged."
+      security: [{bearerAuth: []}]
+      x-required-privileges: []
+      x-required-roles: ["ADMIN"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/DeadLetterReplayRequest"}
+            example: {"eventIds":["7a000000-0000-4000-8000-000000000001"],"dryRun":false}
+      x-error-codes:
+        '400': ["COMMERCE_INVALID_DEAD_LETTER_REPLAY","VALIDATION_FAILED","INVALID_REQUEST_BODY"]
+        '401': ["UNAUTHENTICATED"]
+        '403': ["FORBIDDEN"]
+        '429': ["RATE_LIMIT_EXCEEDED"]
+        '500': ["INTERNAL_ERROR"]
+        '503': ["COMMERCE_DEAD_LETTER_UNAVAILABLE"]
+      responses:
+        '200':
+          description: Dead letters listed or replayed
+          content:
+            application/json:
+              schema: {"type":"object","required":["code","message","data"],"properties":{"code":{"type":"integer","default":0},"message":{"type":"string","default":"response success"},"data":{"$ref":"#/components/schemas/DeadLetterReplayResult"}}}
+              example: {"code":0,"message":"response success","data":{"dryRun":false,"scanned":3,"truncated":false,"deadLetters":[{"eventId":"7a000000-0000-4000-8000-000000000001","eventType":"AuctionWon","aggregateId":"a1000000-0000-4000-8000-000000000001","originalTopic":"nexus.auction.events","key":"a1000000-0000-4000-8000-000000000001","failedAt":"2026-11-28T01:00:00Z","exceptionMessage":"Catalog returned an invalid SKU response","partition":0,"offset":4,"status":"REPLAYED"}],"notFound":[]}}
+        '400':
+          description: Replay without eventIds, more than 100 eventIds, or a malformed body
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+              examples: {"COMMERCE_INVALID_DEAD_LETTER_REPLAY":{"value":{"type":"urn:problem:domain-error","title":"Bad Request","status":400,"detail":"Name the eventIds to replay, or set dryRun to list the dead letters","instance":"/api/v1/orders/dead-letters/replay","code":"COMMERCE_INVALID_DEAD_LETTER_REPLAY"}}}
+        '401':
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+        '403':
+          description: Caller is not ADMIN
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+        '429':
+          description: Gateway rate limit reached
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        '500':
+          description: Internal error
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        '503':
+          description: Kafka or the dead-letter topic is unavailable
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+              examples: {"COMMERCE_DEAD_LETTER_UNAVAILABLE":{"value":{"type":"urn:problem:domain-error","title":"Service Unavailable","status":503,"detail":"The commerce dead-letter topic is unavailable; retry later","instance":"/api/v1/orders/dead-letters/replay","code":"COMMERCE_DEAD_LETTER_UNAVAILABLE"}}}
   /api/v1/orders/{id}/confirm-receipt:
     post:
       tags: [Orders]
@@ -11144,6 +11207,50 @@ components:
             $ref: "#/components/schemas/Order"
         page:
           $ref: "#/components/schemas/PageInfo"
+      additionalProperties: false
+    DeadLetterReplayRequest:
+      type: "object"
+      properties:
+        eventIds:
+          type: "array"
+          maxItems: 100
+          items: {type: "string", format: "uuid"}
+          description: "Events to list or replay. Required and non-empty when dryRun is false."
+        dryRun:
+          type: "boolean"
+          default: false
+          description: "true lists dead letters without publishing."
+      additionalProperties: false
+    DeadLetterReplayResult:
+      type: "object"
+      required: ["dryRun","scanned","truncated","deadLetters","notFound"]
+      properties:
+        dryRun: {type: "boolean"}
+        scanned: {type: "integer", description: "DLT records read in this call."}
+        truncated: {type: "boolean", description: "true when the 1000-record scan limit was reached."}
+        deadLetters:
+          type: "array"
+          items: {$ref: "#/components/schemas/DeadLetter"}
+        notFound:
+          type: "array"
+          items: {type: "string", format: "uuid"}
+      additionalProperties: false
+    DeadLetter:
+      type: "object"
+      required: ["originalTopic","failedAt","partition","offset","status"]
+      properties:
+        eventId: {type: "string", format: "uuid", nullable: true, description: "null when the record is not a readable event envelope."}
+        eventType: {type: "string", nullable: true}
+        aggregateId: {type: "string", nullable: true}
+        originalTopic: {type: "string", nullable: true}
+        key: {type: "string", nullable: true}
+        failedAt: {type: "string", format: "date-time", description: "Time the record was written to the DLT."}
+        exceptionMessage: {type: "string", nullable: true, maxLength: 500}
+        partition: {type: "integer"}
+        offset: {type: "integer", format: "int64"}
+        status:
+          type: "string"
+          enum: ["FOUND","REPLAYED","FAILED","UNSUPPORTED_TOPIC"]
       additionalProperties: false
     ChangeOrderStatusResponse:
       type: "object"

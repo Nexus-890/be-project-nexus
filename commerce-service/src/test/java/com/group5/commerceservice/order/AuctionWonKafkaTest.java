@@ -5,6 +5,9 @@ import com.group5.common_events.*;
 import com.group5.commerceservice.PostgresTestDatabase;
 import com.group5.commerceservice.order.service.PricingService;
 import com.group5.commerceservice.shared.config.CommerceKafkaConfiguration;
+import com.group5.commerceservice.shared.deadletter.DeadLetterReplayRequest;
+import com.group5.commerceservice.shared.deadletter.DeadLetterReplayResult;
+import com.group5.commerceservice.shared.deadletter.DeadLetterReplayService;
 import com.group5.commerceservice.shared.exception.CommerceErrorCode;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -36,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +79,7 @@ class AuctionWonKafkaTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private KafkaListenerEndpointRegistry listeners;
     @Autowired private CommonErrorHandler commerceEventErrorHandler;
+    @Autowired private DeadLetterReplayService replays;
     @Autowired @Qualifier(EventKafka.TEMPLATE) private KafkaTemplate<String, EventEnvelope<?>> events;
     @Autowired @Qualifier("kafkaTemplate") private KafkaTemplate<Object, Object> publicKafka;
     @MockitoBean private PricingService pricing;
@@ -128,9 +133,22 @@ class AuctionWonKafkaTest {
                 assertThat(offset.offset()).isGreaterThan(source.offset());
             });
         }
+        var listed = replays.replay(new DeadLetterReplayRequest(List.of(event.eventId()), true), UUID.randomUUID());
+        assertThat(listed.deadLetters()).singleElement().satisfies(letter -> {
+            assertThat(letter.status()).isEqualTo(DeadLetterReplayResult.Status.FOUND);
+            assertThat(letter.originalTopic()).isEqualTo(Topics.AUCTION);
+            assertThat(letter.eventType()).isEqualTo("AuctionWon");
+            assertThat(letter.key()).isEqualTo(won.auctionId().toString());
+            assertThat(letter.exceptionMessage()).isNotBlank();
+        });
+        assertThat(orderCount(won)).isZero();
+
         doReturn(new BigDecimal("550000.00")).when(pricing).orderUnitCost(won.skuId(), won.productId());
-        // Operator replay keeps the original eventId/key/payload from the DLT.
-        events.send(Topics.AUCTION, dead.key(), event).get(10, TimeUnit.SECONDS);
+        var unknown = UUID.randomUUID();
+        var replayed = replays.replay(new DeadLetterReplayRequest(List.of(event.eventId(), unknown), false), UUID.randomUUID());
+        assertThat(replayed.deadLetters()).extracting(DeadLetterReplayResult.DeadLetter::status)
+                .containsExactly(DeadLetterReplayResult.Status.REPLAYED);
+        assertThat(replayed.notFound()).containsExactly(unknown);
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(processed(event.eventId())).isEqualTo(1));
         assertCost(won, "550000.00");
     }
