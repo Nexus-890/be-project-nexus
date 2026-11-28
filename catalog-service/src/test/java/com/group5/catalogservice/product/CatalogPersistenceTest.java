@@ -80,6 +80,24 @@ class CatalogPersistenceTest {
     }
 
     @Test
+    void v14UnpublishesUnknownCostListingsAndPreservesRealAndExplicitZeroCosts() {
+        DataSource source = database();
+        Flyway.configure().dataSource(source).target("13").load().migrate();
+        var jdbc = new JdbcTemplate(source);
+        jdbc.update("UPDATE skus SET cost_price=90000 WHERE product_id='69000000-0000-4000-8000-000000000201'");
+        jdbc.update("UPDATE skus SET cost_price=0 WHERE product_id='69000000-0000-4000-8000-000000000202'");
+        jdbc.update("UPDATE products SET status='DRAFT' WHERE id='69000000-0000-4000-8000-000000000204'");
+        int unknown = jdbc.queryForObject("SELECT count(*) FROM skus WHERE cost_price IS NULL", Integer.class);
+        Flyway.configure().dataSource(source).load().migrate();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM products p JOIN skus s ON s.product_id=p.id WHERE p.status='ACTIVE' AND s.status='ACTIVE' AND s.cost_price IS NULL", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM skus WHERE cost_price IS NULL", Integer.class)).isEqualTo(unknown);
+        assertThat(jdbc.queryForObject("SELECT status::text FROM products WHERE id='69000000-0000-4000-8000-000000000201'", String.class)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT status::text FROM products WHERE id='69000000-0000-4000-8000-000000000202'", String.class)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT status::text FROM products WHERE id='69000000-0000-4000-8000-000000000203'", String.class)).isEqualTo("INACTIVE");
+        assertThat(jdbc.queryForObject("SELECT status::text FROM products WHERE id='69000000-0000-4000-8000-000000000204'", String.class)).isEqualTo("DRAFT");
+    }
+
+    @Test
     void freshDatabaseHasNativeEnumsAndRejectsInvalidValues() throws Exception {
         DataSource dataSource = database();
         migrate(dataSource);
@@ -319,7 +337,7 @@ class CatalogPersistenceTest {
         @Bean
         ProductService productService(ProductRepository products, CategoryRepository categories) {
             return new ProductService(products, categories, new ProductSlugGenerator(), id -> false,
-                    new CatalogProperties());
+                    new CatalogProperties(), org.mockito.Mockito.mock(com.group5.catalogservice.reputation.SellingEligibilityClient.class));
         }
     }
 }

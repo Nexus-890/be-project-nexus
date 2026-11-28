@@ -71,7 +71,8 @@ class AntiSnipingRefreshIntegrationTest {
                         "--spring.kafka.admin.auto-create=false", "--spring.kafka.listener.auto-startup=false",
                         "--management.endpoints.web.exposure.include=health,refresh",
                         "--management.tracing.export.zipkin.enabled=false", "--nexus.outbox.relay.enabled=false",
-                        "--nexus.auction.settlement.enabled=false");
+                        "--nexus.auction.settlement.enabled=false",
+                        "--nexus.auction.reputation-enforcement-enabled=false");
         jdbc = context.getBean(JdbcTemplate.class);
         bids = context.getBean(BidService.class);
         properties = context.getBean(AuctionProperties.class);
@@ -156,7 +157,7 @@ class AntiSnipingRefreshIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bids WHERE auction_id = ?", Integer.class,
                 capped.id())).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox WHERE aggregate_id = ?", Integer.class,
-                capped.id().toString())).isEqualTo(3);
+                capped.id().toString())).isEqualTo(5);
     }
 
     private static void writeConfig(boolean enabled, int extension, int maxExtension) throws Exception {
@@ -169,7 +170,7 @@ class AntiSnipingRefreshIntegrationTest {
         String port = context.getEnvironment().getRequiredProperty("local.server.port");
         HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(
                         URI.create("http://127.0.0.1:" + port + "/actuator/refresh"))
-                .timeout(Duration.ofSeconds(15)).header("Authorization", "Bearer test-buyer")
+                .timeout(Duration.ofSeconds(15)).header("Authorization", "Bearer test-admin")
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as("actuator refresh: %s", response.body()).isEqualTo(200);
@@ -179,7 +180,14 @@ class AntiSnipingRefreshIntegrationTest {
         Tracer tracer = context.getBean(Tracer.class);
         Span span = tracer.nextSpan().name("anti-sniping.test-bid").start();
         try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
-            bids.place(auctionId, UUID.randomUUID().toString(), new PlaceBidRequest(new BigDecimal(amount)), BUYER);
+            // Nhận202 rồi giao đúng command đã lưu qua consumer để kiểm tra policy runtime tại lúc apply.
+            var receipt=bids.place(auctionId, UUID.randomUUID().toString(), new PlaceBidRequest(new BigDecimal(amount)), BUYER);
+            String payload=jdbc.queryForObject("SELECT payload::text FROM outbox WHERE event_type='BidRequested' AND payload->'payload'->>'bidId'=?",
+                    String.class,receipt.response().bidId().toString());
+            var mapper=tools.jackson.databind.json.JsonMapper.shared();
+            com.group5.common_events.EventEnvelope<tools.jackson.databind.JsonNode> event=mapper.readValue(payload,
+                    mapper.getTypeFactory().constructParametricType(com.group5.common_events.EventEnvelope.class,tools.jackson.databind.JsonNode.class));
+            context.getBean(BidCommandConsumer.class).onEvent(event);
         } finally {
             span.end();
         }
@@ -218,7 +226,8 @@ class AntiSnipingRefreshIntegrationTest {
             // Token verification is isolated; actuator authentication and refresh are the real HTTP stack.
             return token -> Jwt.withTokenValue(token).header("alg", "RS256").subject(BUYER.id().toString())
                     .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
-                    .claim("roles", List.of("BUYER")).claim("privileges", List.of("AUCTION.BID")).build();
+                    .claim("roles", List.of("test-admin".equals(token) ? "ADMIN" : "BUYER"))
+                    .claim("privileges", List.of("test-admin".equals(token) ? "SYSTEM.CONFIG.UPDATE" : "AUCTION.BID")).build();
         }
     }
 }

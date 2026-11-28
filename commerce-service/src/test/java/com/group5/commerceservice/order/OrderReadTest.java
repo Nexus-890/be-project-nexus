@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.Cart;
@@ -69,6 +70,7 @@ class OrderReadTest {
 
     @Autowired private OrderService orderService;
     @Autowired private CatalogClient catalogClient;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired private InventoryClient inventoryClient;
     @Autowired private DataSource dataSource;
 
@@ -78,6 +80,7 @@ class OrderReadTest {
     void restoreShippingFixture() {
         // Context dùng chung với test #138: mỗi test đọc đơn tự khôi phục fixture phí bằng 0.
         Mockito.reset(shipping);
+
         when(shipping.quote(any(), any())).thenReturn(new OrderShippingService.Quote(BigDecimal.ZERO,
                 new OrderShippingService.Parcel(1200, 30, 20, 15), "FAKE", "STANDARD",
                 java.time.OffsetDateTime.parse("2031-02-04T04:05:06Z")));
@@ -218,8 +221,9 @@ class OrderReadTest {
             sku.setProductId(productId);
             sku.setSkuCode("SKU-" + skuId.toString().substring(0, 8));
             sku.setPrice(price);
+            sku.setCostPrice(new BigDecimal("25000.00"));
             sku.setStatus("ACTIVE");
-            when(catalogClient.getSkuById(skuId)).thenReturn(ApiResponse.of(sku));
+            when(orderCatalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
             when(catalogClient.getProductById(productId)).thenReturn(ApiResponse.of(new CatalogClient.ProductResponse(
                     productId, sellerId, "Product " + price, "ACTIVE", List.of())));
         }
@@ -258,6 +262,8 @@ class OrderReadTest {
     @Import({PromotionTestConfig.class, OrderService.class, OrderStateMachine.class, PricingService.class})
     static class JpaConfig {
         // Fixture báo giá tách riêng khỏi transport Shipping; các test này kiểm nghiệp vụ Order hiện hữu.
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean
         OrderShippingService shipping() {
             OrderShippingService shipping = Mockito.mock(OrderShippingService.class);

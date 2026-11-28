@@ -34,7 +34,7 @@ class SkuCostPriceTest {
     private final ProductRepository products = mock(ProductRepository.class);
     private final SkuService skuService = new SkuService(skus, products);
     private final ProductService productService = new ProductService(products, mock(CategoryRepository.class),
-            new ProductSlugGenerator(), id -> false, new CatalogProperties());
+            new ProductSlugGenerator(), id -> false, new CatalogProperties(), mock(com.group5.catalogservice.reputation.SellingEligibilityClient.class));
     private final UUID sellerId = UUID.randomUUID();
     private final CurrentUser seller = new CurrentUser(sellerId, Set.of("SELLER"),
             Set.of("PRODUCT.UPDATE", "PRODUCT.LIST"));
@@ -66,6 +66,19 @@ class SkuCostPriceTest {
         assertThat(response.getPrice()).isEqualByComparingTo("160000.00");
         assertThat(response.getCostPrice()).isEqualByComparingTo("90000.00");
         assertThat(sku.getCostPrice()).isEqualByComparingTo("90000.00");
+    }
+
+    @Test
+    void orderReadReturnsSellingPriceAndCostTogetherWithoutChangingPublicReads() {
+        Skus sku = existingSku(BigDecimal.ZERO);
+        var result = skuService.getForOrder(sku.getId());
+        assertThat(result.getProductId()).isEqualTo(sku.getProduct().getId());
+        assertThat(result.getPrice()).isEqualByComparingTo(sku.getPrice());
+        assertThat(result.getCostPrice()).isZero();
+        sku.setCostPrice(null);
+        assertThat(skuService.getForOrder(sku.getId()).getCostPrice()).isNull();
+        assertThatThrownBy(() -> skuService.getForOrder(UUID.randomUUID()))
+                .isInstanceOf(com.group5.common_core.exception.DomainException.class);
     }
 
     @Test
@@ -109,6 +122,22 @@ class SkuCostPriceTest {
                 .extracting(violation -> violation.getPropertyPath().toString()).containsExactly("costPrice");
         assertThat(validator.validate(request(BigDecimal.TEN, new BigDecimal("1.001"))))
                 .extracting(violation -> violation.getPropertyPath().toString()).containsExactly("costPrice");
+    }
+
+    @Test
+    void missingCostIsAllowedInDraftButRejectedWhenAddingOrEditingAnActiveListing() {
+        Product product = product();
+        when(skus.findProductForSkuCreate(product.getId())).thenReturn(Optional.of(product));
+        when(skus.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        assertThatThrownBy(() -> skuService.create(product.getId(), request(BigDecimal.TEN, null), seller))
+                .isInstanceOf(com.group5.common_core.exception.DomainException.class)
+                .extracting("errorCode").isEqualTo("CATALOG_SKU_COST_REQUIRED");
+        product.setStatus(ProductStatus.DRAFT);
+        assertThat(skuService.create(product.getId(), request(BigDecimal.TEN, null), seller).getCostPrice()).isNull();
+        var existing = existingSku(null);
+        assertThatThrownBy(() -> skuService.update(existing.getId(), request(BigDecimal.TEN, null), seller))
+                .isInstanceOf(com.group5.common_core.exception.DomainException.class)
+                .extracting("errorCode").isEqualTo("CATALOG_SKU_COST_REQUIRED");
     }
 
     private Product product() {

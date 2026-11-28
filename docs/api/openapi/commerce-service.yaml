@@ -3428,7 +3428,7 @@ paths:
       tags: ["Cart"]
       operationId: "validateCart"
       summary: "Validate the current cart (CRT-06)"
-      description: "Read-only: never creates a cart, touches activity/audit timestamps, updates cart prices, reserves inventory, creates orders or publishes events. Reads only the JWT subject's active cart, even for ADMIN. Uses current SKU prices and compares them numerically with saved prices. Catalog 404 means PRODUCT_INACTIVE; unavailable SKU lines remain visible at their last saved price and cannot be treated as a valid checkout. Catalog transport failures return a named error, never a valid result. Tax-inclusive prices give taxAmount=0; applied vouchers reduce only the merchandise total and rejected vouchers include a reason. Shipping is null without a delivery address and total excludes unknown shipping; FREE_SHIPPING_THRESHOLD cannot manufacture a carrier quote. INV-03 stock check is skipped until that endpoint exists. CHECKOUT_PRICE_REVALIDATION must remain true (BR-103), enforced at configuration binding. Empty or missing active cart returns zero amounts or valid=true with issues=[] without inserting a cart."
+      description: "Read-only: never creates a cart, touches activity/audit timestamps, updates cart prices, reserves inventory, creates orders or publishes events. Reads only the JWT subject's active cart, even for ADMIN. Uses current SKU prices and compares them numerically with saved prices. Catalog 404 means PRODUCT_INACTIVE; a line whose product belongs to the caller is SELF_PURCHASE; unavailable SKU lines remain visible at their last saved price and cannot be treated as a valid checkout. Catalog transport failures return a named error, never a valid result. Tax-inclusive prices give taxAmount=0; applied vouchers reduce only the merchandise total and rejected vouchers include a reason. Shipping is null without a delivery address and total excludes unknown shipping; FREE_SHIPPING_THRESHOLD cannot manufacture a carrier quote. INV-03 stock check is skipped until that endpoint exists. CHECKOUT_PRICE_REVALIDATION must remain true (BR-103), enforced at configuration binding. Empty or missing active cart returns zero amounts or valid=true with issues=[] without inserting a cart."
       security: [{"bearerAuth":[]}]
       x-required-privileges: ["CART.VIEW"]
       x-gateway-privilege: "CART.VIEW"
@@ -4896,12 +4896,12 @@ paths:
                     instance: "/api/v1/orders"
                     code: "UNSUPPORTED_MEDIA_TYPE"
         "422":
-          description: "Codes: `COMMERCE_SHIPPING_NOT_AVAILABLE`."
+          description: "Codes: `COMMERCE_SHIPPING_NOT_AVAILABLE`, `COMMERCE_SHIPPING_CARRIER_UNAVAILABLE`."
           content:
             application/problem+json:
               schema:
-                allOf: [{"$ref":"#/components/schemas/Problem"},{"type":"object","properties":{"status":{"type":"integer","enum":[422]},"code":{"type":"string","enum":["COMMERCE_SHIPPING_NOT_AVAILABLE"]}}}]
-              examples: {"COMMERCE_SHIPPING_NOT_AVAILABLE":{"summary":"COMMERCE_SHIPPING_NOT_AVAILABLE","value":{"type":"urn:problem:domain-error","title":"Unprocessable Entity","status":422,"detail":"No carrier quote is available for this seller order","instance":"/api/v1/orders","code":"COMMERCE_SHIPPING_NOT_AVAILABLE"}}}
+                allOf: [{"$ref":"#/components/schemas/Problem"},{"type":"object","properties":{"status":{"type":"integer","enum":[422]},"code":{"type":"string","enum":["COMMERCE_SHIPPING_NOT_AVAILABLE","COMMERCE_SHIPPING_CARRIER_UNAVAILABLE"]}}}]
+              examples: {"COMMERCE_SHIPPING_NOT_AVAILABLE":{"summary":"COMMERCE_SHIPPING_NOT_AVAILABLE","value":{"type":"urn:problem:domain-error","title":"Unprocessable Entity","status":422,"detail":"No carrier quote is available for this seller order","instance":"/api/v1/orders","code":"COMMERCE_SHIPPING_NOT_AVAILABLE"}},"COMMERCE_SHIPPING_CARRIER_UNAVAILABLE":{"summary":"COMMERCE_SHIPPING_CARRIER_UNAVAILABLE","value":{"type":"urn:problem:domain-error","title":"Unprocessable Entity","status":422,"detail":"The selected carrier does not deliver this order; choose another carrier","instance":"/api/v1/orders","code":"COMMERCE_SHIPPING_CARRIER_UNAVAILABLE"}}}
         "429":
           description: "Too Many Requests. Codes: `RATE_LIMITED`."
           content:
@@ -5538,6 +5538,392 @@ paths:
               examples:
                 GATEWAY_TIMEOUT:
                   value: {"type":"urn:problem:gateway-timeout","title":"Gateway Timeout","status":504,"detail":"The service did not answer in time","instance":"/api/v1/orders/sales","code":"GATEWAY_TIMEOUT"}
+
+  /api/v1/orders/manage/summary:
+    get:
+      tags: [Orders]
+      operationId: getManagedOrderSummary
+      summary: Summarize orders across sellers for the backoffice dashboard
+      description: "Requires ORDER.LIST and ADMIN or SUPPORT_STAFF. Summarizes every seller's orders unless sellerId is supplied. The window covers whole calendar days in Asia/Ho_Chi_Minh from today minus days-1 up to the end of today; from is inclusive and to exclusive. Orders are grouped by createdAt. statuses lists every order status, zeros included. daily has one entry per day in the window, zeros included. revenue sums totalAmount of orders whose status is PAID, SHIPPED, DELIVERED or COMPLETED; paidOrderCount counts the same orders. days outside 1 to 90 returns 400 COMMERCE_INVALID_ORDER_FILTER."
+      security:
+        - bearerAuth: []
+      x-required-privileges: [ORDER.LIST]
+      x-gateway-privilege: ORDER.LIST
+      x-required-roles: [ADMIN, SUPPORT_STAFF]
+      x-ownership: "ADMIN or SUPPORT_STAFF plus ORDER.LIST; every seller unless sellerId is supplied."
+      parameters:
+        - name: sellerId
+          in: query
+          required: false
+          description: "Optional seller to summarize."
+          schema: {type: string, format: uuid}
+          example: "68000000-0000-4000-8000-000000000003"
+        - name: days
+          in: query
+          required: false
+          description: "Number of calendar days in Asia/Ho_Chi_Minh ending today, from 1 to 90."
+          schema: {type: integer, minimum: 1, maximum: 90, default: 30}
+          example: 30
+      responses:
+        "200":
+          description: Order counts and revenue for the window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSummaryEnvelope"
+              examples:
+                success:
+                  value:
+                    code: 0
+                    message: response success
+                    data:
+                      from: "2026-10-26T00:00:00+07:00"
+                      to: "2026-11-25T00:00:00+07:00"
+                      timeZone: Asia/Ho_Chi_Minh
+                      orderCount: 3
+                      paidOrderCount: 2
+                      revenue: 300000.00
+                      statuses:
+                        - {status: PENDING, count: 1}
+                        - {status: PAID, count: 1}
+                        - {status: SHIPPED, count: 0}
+                        - {status: DELIVERED, count: 0}
+                        - {status: COMPLETED, count: 1}
+                        - {status: CANCELED, count: 0}
+                        - {status: REFUND_REQUESTED, count: 0}
+                        - {status: REFUNDED, count: 0}
+                      daily:
+                        - {date: "2026-11-24", orderCount: 3, paidOrderCount: 2, revenue: 300000.00}
+        "400":
+          description: "INVALID_PARAMETER, COMMERCE_INVALID_ORDER_FILTER."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [400]}
+                      code: {type: string, enum: ["INVALID_PARAMETER", "COMMERCE_INVALID_ORDER_FILTER"]}
+              examples:
+                INVALID_PARAMETER:
+                  value: {"type":"urn:problem:invalid-parameter","title":"Bad Request","status":400,"detail":"A request parameter is invalid","instance":"/api/v1/orders/manage/summary","code":"INVALID_PARAMETER"}
+                COMMERCE_INVALID_ORDER_FILTER:
+                  value: {"type":"urn:problem:domain-error","title":"Bad Request","status":400,"detail":"The order list filters are invalid","instance":"/api/v1/orders/manage/summary","code":"COMMERCE_INVALID_ORDER_FILTER"}
+        "401":
+          description: "UNAUTHENTICATED, COMMERCE_UNAUTHENTICATED."
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge for security failures; domain failures may omit it.
+              schema: {type: string, example: Bearer}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [401]}
+                      code: {type: string, enum: ["UNAUTHENTICATED", "COMMERCE_UNAUTHENTICATED"]}
+              examples:
+                UNAUTHENTICATED:
+                  value: {"type":"urn:problem:unauthenticated","title":"Unauthorized","status":401,"detail":"A valid access token is required to access this resource","instance":"/api/v1/orders/manage/summary","code":"UNAUTHENTICATED"}
+                COMMERCE_UNAUTHENTICATED:
+                  value: {"type":"urn:problem:domain-error","title":"Unauthorized","status":401,"detail":"Unauthenticated","instance":"/api/v1/orders/manage/summary","code":"COMMERCE_UNAUTHENTICATED"}
+        "403":
+          description: "FORBIDDEN, COMMERCE_FORBIDDEN."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [403]}
+                      code: {type: string, enum: ["FORBIDDEN", "COMMERCE_FORBIDDEN"]}
+              examples:
+                FORBIDDEN:
+                  value: {"type":"urn:problem:forbidden","title":"Forbidden","status":403,"detail":"You do not have permission to access this resource","instance":"/api/v1/orders/manage/summary","code":"FORBIDDEN"}
+                COMMERCE_FORBIDDEN:
+                  value: {"type":"urn:problem:domain-error","title":"Forbidden","status":403,"detail":"You do not have permission","instance":"/api/v1/orders/manage/summary","code":"COMMERCE_FORBIDDEN"}
+        "405":
+          description: "METHOD_NOT_ALLOWED."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [405]}
+                      code: {type: string, enum: ["METHOD_NOT_ALLOWED"]}
+              examples:
+                METHOD_NOT_ALLOWED:
+                  value: {"type":"urn:problem:method-not-allowed","title":"Method Not Allowed","status":405,"detail":"The HTTP method is not supported for this endpoint","instance":"/api/v1/orders/manage/summary","code":"METHOD_NOT_ALLOWED"}
+        "406":
+          description: "NOT_ACCEPTABLE."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [406]}
+                      code: {type: string, enum: ["NOT_ACCEPTABLE"]}
+              examples:
+                NOT_ACCEPTABLE:
+                  value: {"type":"urn:problem:not-acceptable","title":"Not Acceptable","status":406,"detail":"The requested response format is not supported","instance":"/api/v1/orders/manage/summary","code":"NOT_ACCEPTABLE"}
+        "429":
+          description: "RATE_LIMITED."
+          headers:
+            Retry-After:
+              description: Present when supplied by the gateway limiter.
+              schema: {type: string}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [429]}
+                      code: {type: string, enum: ["RATE_LIMITED"]}
+              examples:
+                RATE_LIMITED:
+                  value: {"type":"urn:problem:rate-limited","title":"Too Many Requests","status":429,"detail":"Too many requests; retry after the indicated delay","instance":"/api/v1/orders/manage/summary","code":"RATE_LIMITED"}
+        "500":
+          description: "INTERNAL_ERROR."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [500]}
+                      code: {type: string, enum: ["INTERNAL_ERROR"]}
+              examples:
+                INTERNAL_ERROR:
+                  value: {"type":"urn:problem:internal-error","title":"Internal Server Error","status":500,"detail":"An unexpected error occurred","instance":"/api/v1/orders/manage/summary","code":"INTERNAL_ERROR"}
+        "503":
+          description: "SERVICE_UNAVAILABLE."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [503]}
+                      code: {type: string, enum: ["SERVICE_UNAVAILABLE"]}
+              examples:
+                SERVICE_UNAVAILABLE:
+                  value: {"type":"urn:problem:service-unavailable","title":"Service Unavailable","status":503,"detail":"A required service is unavailable","instance":"/api/v1/orders/manage/summary","code":"SERVICE_UNAVAILABLE"}
+        "504":
+          description: "GATEWAY_TIMEOUT."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [504]}
+                      code: {type: string, enum: ["GATEWAY_TIMEOUT"]}
+              examples:
+                GATEWAY_TIMEOUT:
+                  value: {"type":"urn:problem:gateway-timeout","title":"Gateway Timeout","status":504,"detail":"The service did not answer in time","instance":"/api/v1/orders/manage/summary","code":"GATEWAY_TIMEOUT"}
+
+  /api/v1/orders/sales/summary:
+    get:
+      tags: [Orders]
+      operationId: getSalesOrderSummary
+      summary: Summarize the current seller's orders for the seller dashboard
+      description: "Requires ORDER.LIST and SELLER. Summarizes only orders whose seller_id equals the validated JWT subject. The window covers whole calendar days in Asia/Ho_Chi_Minh from today minus days-1 up to the end of today; from is inclusive and to exclusive. Orders are grouped by createdAt. statuses lists every order status, zeros included. daily has one entry per day in the window, zeros included. revenue sums totalAmount of orders whose status is PAID, SHIPPED, DELIVERED or COMPLETED; paidOrderCount counts the same orders. days outside 1 to 90 returns 400 COMMERCE_INVALID_ORDER_FILTER."
+      security:
+        - bearerAuth: []
+      x-required-privileges: [ORDER.LIST]
+      x-gateway-privilege: ORDER.LIST
+      x-required-roles: [SELLER]
+      x-ownership: "SELLER plus ORDER.LIST; seller_id always equals the JWT subject."
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: "Number of calendar days in Asia/Ho_Chi_Minh ending today, from 1 to 90."
+          schema: {type: integer, minimum: 1, maximum: 90, default: 30}
+          example: 30
+      responses:
+        "200":
+          description: Order counts and revenue for the window.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSummaryEnvelope"
+              examples:
+                success:
+                  value:
+                    code: 0
+                    message: response success
+                    data:
+                      from: "2026-10-26T00:00:00+07:00"
+                      to: "2026-11-25T00:00:00+07:00"
+                      timeZone: Asia/Ho_Chi_Minh
+                      orderCount: 3
+                      paidOrderCount: 2
+                      revenue: 300000.00
+                      statuses:
+                        - {status: PENDING, count: 1}
+                        - {status: PAID, count: 1}
+                        - {status: SHIPPED, count: 0}
+                        - {status: DELIVERED, count: 0}
+                        - {status: COMPLETED, count: 1}
+                        - {status: CANCELED, count: 0}
+                        - {status: REFUND_REQUESTED, count: 0}
+                        - {status: REFUNDED, count: 0}
+                      daily:
+                        - {date: "2026-11-24", orderCount: 3, paidOrderCount: 2, revenue: 300000.00}
+        "400":
+          description: "INVALID_PARAMETER, COMMERCE_INVALID_ORDER_FILTER."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [400]}
+                      code: {type: string, enum: ["INVALID_PARAMETER", "COMMERCE_INVALID_ORDER_FILTER"]}
+              examples:
+                INVALID_PARAMETER:
+                  value: {"type":"urn:problem:invalid-parameter","title":"Bad Request","status":400,"detail":"A request parameter is invalid","instance":"/api/v1/orders/sales/summary","code":"INVALID_PARAMETER"}
+                COMMERCE_INVALID_ORDER_FILTER:
+                  value: {"type":"urn:problem:domain-error","title":"Bad Request","status":400,"detail":"The order list filters are invalid","instance":"/api/v1/orders/sales/summary","code":"COMMERCE_INVALID_ORDER_FILTER"}
+        "401":
+          description: "UNAUTHENTICATED, COMMERCE_UNAUTHENTICATED."
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge for security failures; domain failures may omit it.
+              schema: {type: string, example: Bearer}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [401]}
+                      code: {type: string, enum: ["UNAUTHENTICATED", "COMMERCE_UNAUTHENTICATED"]}
+              examples:
+                UNAUTHENTICATED:
+                  value: {"type":"urn:problem:unauthenticated","title":"Unauthorized","status":401,"detail":"A valid access token is required to access this resource","instance":"/api/v1/orders/sales/summary","code":"UNAUTHENTICATED"}
+                COMMERCE_UNAUTHENTICATED:
+                  value: {"type":"urn:problem:domain-error","title":"Unauthorized","status":401,"detail":"Unauthenticated","instance":"/api/v1/orders/sales/summary","code":"COMMERCE_UNAUTHENTICATED"}
+        "403":
+          description: "FORBIDDEN, COMMERCE_FORBIDDEN."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [403]}
+                      code: {type: string, enum: ["FORBIDDEN", "COMMERCE_FORBIDDEN"]}
+              examples:
+                FORBIDDEN:
+                  value: {"type":"urn:problem:forbidden","title":"Forbidden","status":403,"detail":"You do not have permission to access this resource","instance":"/api/v1/orders/sales/summary","code":"FORBIDDEN"}
+                COMMERCE_FORBIDDEN:
+                  value: {"type":"urn:problem:domain-error","title":"Forbidden","status":403,"detail":"You do not have permission","instance":"/api/v1/orders/sales/summary","code":"COMMERCE_FORBIDDEN"}
+        "405":
+          description: "METHOD_NOT_ALLOWED."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [405]}
+                      code: {type: string, enum: ["METHOD_NOT_ALLOWED"]}
+              examples:
+                METHOD_NOT_ALLOWED:
+                  value: {"type":"urn:problem:method-not-allowed","title":"Method Not Allowed","status":405,"detail":"The HTTP method is not supported for this endpoint","instance":"/api/v1/orders/sales/summary","code":"METHOD_NOT_ALLOWED"}
+        "406":
+          description: "NOT_ACCEPTABLE."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [406]}
+                      code: {type: string, enum: ["NOT_ACCEPTABLE"]}
+              examples:
+                NOT_ACCEPTABLE:
+                  value: {"type":"urn:problem:not-acceptable","title":"Not Acceptable","status":406,"detail":"The requested response format is not supported","instance":"/api/v1/orders/sales/summary","code":"NOT_ACCEPTABLE"}
+        "429":
+          description: "RATE_LIMITED."
+          headers:
+            Retry-After:
+              description: Present when supplied by the gateway limiter.
+              schema: {type: string}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [429]}
+                      code: {type: string, enum: ["RATE_LIMITED"]}
+              examples:
+                RATE_LIMITED:
+                  value: {"type":"urn:problem:rate-limited","title":"Too Many Requests","status":429,"detail":"Too many requests; retry after the indicated delay","instance":"/api/v1/orders/sales/summary","code":"RATE_LIMITED"}
+        "500":
+          description: "INTERNAL_ERROR."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [500]}
+                      code: {type: string, enum: ["INTERNAL_ERROR"]}
+              examples:
+                INTERNAL_ERROR:
+                  value: {"type":"urn:problem:internal-error","title":"Internal Server Error","status":500,"detail":"An unexpected error occurred","instance":"/api/v1/orders/sales/summary","code":"INTERNAL_ERROR"}
+        "503":
+          description: "SERVICE_UNAVAILABLE."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [503]}
+                      code: {type: string, enum: ["SERVICE_UNAVAILABLE"]}
+              examples:
+                SERVICE_UNAVAILABLE:
+                  value: {"type":"urn:problem:service-unavailable","title":"Service Unavailable","status":503,"detail":"A required service is unavailable","instance":"/api/v1/orders/sales/summary","code":"SERVICE_UNAVAILABLE"}
+        "504":
+          description: "GATEWAY_TIMEOUT."
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - type: object
+                    properties:
+                      status: {type: integer, enum: [504]}
+                      code: {type: string, enum: ["GATEWAY_TIMEOUT"]}
+              examples:
+                GATEWAY_TIMEOUT:
+                  value: {"type":"urn:problem:gateway-timeout","title":"Gateway Timeout","status":504,"detail":"The service did not answer in time","instance":"/api/v1/orders/sales/summary","code":"GATEWAY_TIMEOUT"}
 
   /api/v1/orders/groups/{id}:
     get:
@@ -7289,6 +7675,69 @@ paths:
             example:
               status: "PAID"
               reason: "Payment verified"
+  /api/v1/orders/dead-letters/replay:
+    post:
+      tags: [Orders]
+      operationId: replayCommerceDeadLetters
+      summary: "List or replay Commerce dead letters"
+      description: "ADMIN role required at the gateway and the service. Reads `nexus.commerce.dlq` from the beginning on every call (at most 1000 records; `truncated` is true beyond that) and never commits DLT offsets. `dryRun=true` lists the latest dead letter of each event, optionally narrowed to `eventIds`. `dryRun=false` needs `eventIds` (1-100) and republishes each named event to its original topic with the original key, value and non-DLT headers, so the Commerce consumer sees the same eventId and its processed-event marker keeps the replay idempotent. Other consumer groups of the original topic also receive the copy and rely on their own eventId deduplication. Only `nexus.auction.events`, `nexus.payment.events`, `nexus.inventory.events` and `nexus.shipment.events` are replayable; others return `UNSUPPORTED_TOPIC`. A failed send returns `FAILED` for that event and the call continues. Event ids missing from the DLT are listed in `notFound`. The replay and its actor are logged."
+      security: [{bearerAuth: []}]
+      x-required-privileges: []
+      x-required-roles: ["ADMIN"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/DeadLetterReplayRequest"}
+            example: {"eventIds":["7a000000-0000-4000-8000-000000000001"],"dryRun":false}
+      x-error-codes:
+        '400': ["COMMERCE_INVALID_DEAD_LETTER_REPLAY","VALIDATION_FAILED","INVALID_REQUEST_BODY"]
+        '401': ["UNAUTHENTICATED"]
+        '403': ["FORBIDDEN"]
+        '429': ["RATE_LIMIT_EXCEEDED"]
+        '500': ["INTERNAL_ERROR"]
+        '503': ["COMMERCE_DEAD_LETTER_UNAVAILABLE"]
+      responses:
+        '200':
+          description: Dead letters listed or replayed
+          content:
+            application/json:
+              schema: {"type":"object","required":["code","message","data"],"properties":{"code":{"type":"integer","default":0},"message":{"type":"string","default":"response success"},"data":{"$ref":"#/components/schemas/DeadLetterReplayResult"}}}
+              example: {"code":0,"message":"response success","data":{"dryRun":false,"scanned":3,"truncated":false,"deadLetters":[{"eventId":"7a000000-0000-4000-8000-000000000001","eventType":"AuctionWon","aggregateId":"a1000000-0000-4000-8000-000000000001","originalTopic":"nexus.auction.events","key":"a1000000-0000-4000-8000-000000000001","failedAt":"2026-11-28T01:00:00Z","exceptionMessage":"Catalog returned an invalid SKU response","partition":0,"offset":4,"status":"REPLAYED"}],"notFound":[]}}
+        '400':
+          description: Replay without eventIds, more than 100 eventIds, or a malformed body
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+              examples: {"COMMERCE_INVALID_DEAD_LETTER_REPLAY":{"value":{"type":"urn:problem:domain-error","title":"Bad Request","status":400,"detail":"Name the eventIds to replay, or set dryRun to list the dead letters","instance":"/api/v1/orders/dead-letters/replay","code":"COMMERCE_INVALID_DEAD_LETTER_REPLAY"}}}
+        '401':
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+        '403':
+          description: Caller is not ADMIN
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+        '429':
+          description: Gateway rate limit reached
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        '500':
+          description: Internal error
+          content:
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/Problem"}
+        '503':
+          description: Kafka or the dead-letter topic is unavailable
+          content:
+            application/problem+json:
+              schema: {"$ref":"#/components/schemas/Problem"}
+              examples: {"COMMERCE_DEAD_LETTER_UNAVAILABLE":{"value":{"type":"urn:problem:domain-error","title":"Service Unavailable","status":503,"detail":"The commerce dead-letter topic is unavailable; retry later","instance":"/api/v1/orders/dead-letters/replay","code":"COMMERCE_DEAD_LETTER_UNAVAILABLE"}}}
   /api/v1/orders/{id}/confirm-receipt:
     post:
       tags: [Orders]
@@ -10001,6 +10450,33 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/CartIssue"
+        shippingOptions:
+          type: "array"
+          description: "Carriers every seller order can ship with. fee is the sum over seller orders, estimatedDeliveryAt the latest arrival. Empty while shipping is not quoted."
+          items:
+            $ref: "#/components/schemas/CheckoutShippingOption"
+        selectedCarrier:
+          type: "string"
+          nullable: true
+          description: "Carrier priced into shippingFee: the requested carrier when offered, else the recommended one; null without options."
+    CheckoutShippingOption:
+      type: "object"
+      required: ["carrier","carrierName","fee","estimatedDeliveryAt","recommended"]
+      properties:
+        carrier:
+          type: "string"
+          example: "GHN"
+        carrierName:
+          type: "string"
+          example: "Giao Hàng Nhanh"
+        fee:
+          type: "number"
+          minimum: 0
+        estimatedDeliveryAt:
+          type: "string"
+          format: "date-time"
+        recommended:
+          type: "boolean"
     CheckoutPreviewRequest:
       type: "object"
       required: ["shippingAddress","paymentMethod"]
@@ -10016,6 +10492,11 @@ components:
           description: Legacy alias for a single voucher code.
         voucherCodes:
           $ref: "#/components/schemas/VoucherCodes"
+        carrier:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{0,29}$"
+          nullable: true
+          description: "Carrier code chosen by the buyer from shippingOptions. Omitted or null uses the recommended option. A carrier not offered to every seller falls back to the recommended one in the preview."
     CartPricingEnvelope:
       type: "object"
       required: ["code","message","data"]
@@ -10355,6 +10836,11 @@ components:
           description: Legacy alias for a single voucher code.
         voucherCodes:
           $ref: "#/components/schemas/VoucherCodes"
+        carrier:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{0,29}$"
+          nullable: true
+          description: "Carrier code chosen by the buyer from shippingOptions. Omitted or null uses the recommended option. Every seller order is quoted and booked with this carrier; a carrier one seller cannot use returns 422 COMMERCE_SHIPPING_CARRIER_UNAVAILABLE. It is part of the idempotent payload."
     ChangeOrderStatus:
       type: "object"
       required:
@@ -10404,6 +10890,8 @@ components:
           type: "string"
         skuCode:
           type: "string"
+          nullable: true
+          description: "Null only on auction orders created before the auction kept a SKU code snapshot."
         imageUrl:
           type: "string"
           nullable: true
@@ -10646,6 +11134,59 @@ components:
         data:
           $ref: "#/components/schemas/Order"
       additionalProperties: false
+    OrderSummaryEnvelope:
+      type: "object"
+      required: ["code", "message", "data"]
+      properties:
+        code: {type: "integer", default: 0}
+        message: {type: "string", default: "response success"}
+        data: {$ref: "#/components/schemas/OrderSummary"}
+      additionalProperties: false
+    OrderSummary:
+      type: "object"
+      required: ["from", "to", "timeZone", "orderCount", "paidOrderCount", "revenue", "statuses", "daily"]
+      properties:
+        from: {type: "string", format: "date-time", description: "Inclusive start of the first day."}
+        to: {type: "string", format: "date-time", description: "Exclusive end of today."}
+        timeZone: {type: "string", description: "Zone used to cut days.", example: "Asia/Ho_Chi_Minh"}
+        orderCount: {type: "integer", format: "int64", minimum: 0}
+        paidOrderCount: {type: "integer", format: "int64", minimum: 0, description: "Orders in PAID, SHIPPED, DELIVERED or COMPLETED."}
+        revenue: {type: "number", minimum: 0, description: "Sum of totalAmount of the paid orders, in VND."}
+        profit:
+          allOf: [{$ref: "#/components/schemas/SellerProfit"}]
+          description: "Present only in the caller's seller sales summary; omitted in managed summaries."
+        statuses:
+          type: "array"
+          items: {$ref: "#/components/schemas/OrderSummaryStatusCount"}
+        daily:
+          type: "array"
+          items: {$ref: "#/components/schemas/OrderSummaryDay"}
+      additionalProperties: false
+    SellerProfit:
+      type: object
+      required: [costOfGoods, grossProfit, coveredOrderCount, missingCostOrderCount]
+      properties:
+        costOfGoods: {type: number, minimum: 0, description: "Recorded unit costs times quantity for fully covered paid orders."}
+        grossProfit: {type: number, nullable: true, description: "Subtotal minus seller-funded voucher discounts minus cost of goods. May be negative; null when all paid orders lack costs. Excludes shipping, tax, fees and operating expenses."}
+        coveredOrderCount: {type: integer, format: int64, minimum: 0}
+        missingCostOrderCount: {type: integer, format: int64, minimum: 0}
+      additionalProperties: false
+    OrderSummaryStatusCount:
+      type: "object"
+      required: ["status", "count"]
+      properties:
+        status: {$ref: "#/components/schemas/OrderStatus"}
+        count: {type: "integer", format: "int64", minimum: 0}
+      additionalProperties: false
+    OrderSummaryDay:
+      type: "object"
+      required: ["date", "orderCount", "paidOrderCount", "revenue"]
+      properties:
+        date: {type: "string", format: "date"}
+        orderCount: {type: "integer", format: "int64", minimum: 0}
+        paidOrderCount: {type: "integer", format: "int64", minimum: 0}
+        revenue: {type: "number", minimum: 0}
+      additionalProperties: false
     OrderListResponse:
       type: "object"
       required:
@@ -10666,6 +11207,50 @@ components:
             $ref: "#/components/schemas/Order"
         page:
           $ref: "#/components/schemas/PageInfo"
+      additionalProperties: false
+    DeadLetterReplayRequest:
+      type: "object"
+      properties:
+        eventIds:
+          type: "array"
+          maxItems: 100
+          items: {type: "string", format: "uuid"}
+          description: "Events to list or replay. Required and non-empty when dryRun is false."
+        dryRun:
+          type: "boolean"
+          default: false
+          description: "true lists dead letters without publishing."
+      additionalProperties: false
+    DeadLetterReplayResult:
+      type: "object"
+      required: ["dryRun","scanned","truncated","deadLetters","notFound"]
+      properties:
+        dryRun: {type: "boolean"}
+        scanned: {type: "integer", description: "DLT records read in this call."}
+        truncated: {type: "boolean", description: "true when the 1000-record scan limit was reached."}
+        deadLetters:
+          type: "array"
+          items: {$ref: "#/components/schemas/DeadLetter"}
+        notFound:
+          type: "array"
+          items: {type: "string", format: "uuid"}
+      additionalProperties: false
+    DeadLetter:
+      type: "object"
+      required: ["originalTopic","failedAt","partition","offset","status"]
+      properties:
+        eventId: {type: "string", format: "uuid", nullable: true, description: "null when the record is not a readable event envelope."}
+        eventType: {type: "string", nullable: true}
+        aggregateId: {type: "string", nullable: true}
+        originalTopic: {type: "string", nullable: true}
+        key: {type: "string", nullable: true}
+        failedAt: {type: "string", format: "date-time", description: "Time the record was written to the DLT."}
+        exceptionMessage: {type: "string", nullable: true, maxLength: 500}
+        partition: {type: "integer"}
+        offset: {type: "integer", format: "int64"}
+        status:
+          type: "string"
+          enum: ["FOUND","REPLAYED","FAILED","UNSUPPORTED_TOPIC"]
       additionalProperties: false
     ChangeOrderStatusResponse:
       type: "object"

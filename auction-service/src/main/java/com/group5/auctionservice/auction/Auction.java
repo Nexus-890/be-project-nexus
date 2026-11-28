@@ -46,6 +46,9 @@ public class Auction extends AuditedEntity {
     @Column(length = 500)
     private String imageUrl;
 
+    @Column(length = 60)
+    private String skuCode;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal startingPrice;
 
@@ -97,6 +100,17 @@ public class Auction extends AuditedEntity {
 
     private Instant settledAt;
 
+    @Column(name = "offer_id")
+    private UUID offerId;
+
+    public void beginOffer(UUID offerId, UUID bidderId, BigDecimal amount, Instant deadline) {
+        if (status != AuctionStatus.PAYMENT_TIMEOUT) throw new IllegalStateException("Auction is not timed out");
+        this.offerId = java.util.Objects.requireNonNull(offerId);
+        this.orderId = null;
+        this.settledAt = null;
+        recordWinner(bidderId, amount, deadline);
+    }
+
     public void recordSettlement(UUID orderId, Instant settledAt) {
         if (status != AuctionStatus.SETTLED || this.orderId != null) {
             throw new IllegalStateException("Auction must transition to SETTLED first");
@@ -128,10 +142,11 @@ public class Auction extends AuditedEntity {
 
     private Instant deletedAt;
 
-    Auction(UUID productId, UUID skuId, UUID sellerId, String title, String imageUrl, BigDecimal startingPrice,
-            BigDecimal bidIncrement, Instant startAt, Instant endAt) {
+    Auction(UUID productId, UUID skuId, String skuCode, UUID sellerId, String title, String imageUrl,
+            BigDecimal startingPrice, BigDecimal bidIncrement, Instant startAt, Instant endAt) {
         this.productId = productId;
         this.skuId = skuId;
+        this.skuCode = skuCode;
         this.sellerId = sellerId;
         this.title = title;
         this.imageUrl = imageUrl;

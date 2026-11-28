@@ -58,12 +58,23 @@ springdoc:
     enabled: true
 
 nexus:
+  outbox:
+    relay:
+      # Phát bid/state nhanh; không chờ chu kỳ một giây trên luồng realtime.
+      fixed-delay: ${AUCTION_OUTBOX_RELAY_DELAY_MS:100}
   auction:
+    stream:
+      # Giới hạn tổng kết nối trên một instance; client bị từ chối vẫn dùng polling.
+      max-connections: ${AUCTION_STREAM_MAX_CONNECTIONS:2000}
+      timeout: 30m
+      heartbeat-interval: 15s
+      coalesce-interval: 200ms
     min-duration-minutes: ${AUCTION_MIN_DURATION_MINUTES:60}
     max-duration-hours: ${AUCTION_MAX_DURATION_HOURS:168}
     max-active-per-seller: ${MAX_ACTIVE_AUCTIONS_PER_SELLER:5}
     payment-deadline-hours: ${AUCTION_PAYMENT_DEADLINE_HOURS:24}
-    reputation-enforcement-enabled: ${FEATURE_REPUTATION_ENFORCEMENT:false}
+    second-chance-offer-hours: ${AUCTION_SECOND_CHANCE_OFFER_HOURS:24}
+    reputation-enforcement-enabled: ${FEATURE_REPUTATION_ENFORCEMENT:true}
     rating-base-url: ${AUCTION_RATING_BASE_URL:}
     reputation:
       token-uri: ${AUCTION_RATING_TOKEN_URI:${KEYCLOAK_ISSUER_URI:http://localhost:18080/realms/nexus}/protocol/openid-connect/token}
@@ -79,6 +90,8 @@ nexus:
         path: /api/v1/auctions
       - method: GET
         path: /api/v1/auctions/{id}
+      - method: GET
+        path: /api/v1/auctions/{id}/stream
       - method: GET
         path: /api/v1/auctions/{id}/state
       - method: GET

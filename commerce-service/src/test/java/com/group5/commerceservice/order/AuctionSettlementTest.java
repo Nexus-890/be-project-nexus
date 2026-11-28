@@ -60,8 +60,13 @@ class AuctionSettlementTest {
     @BeforeEach void prepare() {
         reset(events, inventory, pricing);
         warehouse = UUID.randomUUID();
+        when(pricing.orderUnitCost(any(), any())).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                    .as("Catalog HTTP runs before the processed-event/order transaction").isFalse();
+            return new BigDecimal("500000.00");
+        });
         when(inventory.linked(any())).thenReturn(ApiResponse.of(List.of(new InventoryReservationHttpClient.LinkedReservation(UUID.randomUUID(), warehouse, "HELD"))));
-        when(pricing.auctionShippingQuote(any(), any(), any(), any(), any())).thenReturn(new OrderShippingService.Quote(
+        when(pricing.auctionShippingQuote(any(), any(), any(), any(), any(), any())).thenReturn(new OrderShippingService.Quote(
                 new BigDecimal("30000.00"), new OrderShippingService.Parcel(1200,30,20,15), "GHN", "STANDARD", OffsetDateTime.now().plusDays(1)));
     }
 
@@ -86,6 +91,26 @@ class AuctionSettlementTest {
         assertThat(jdbc().queryForObject("SELECT total_amount FROM order_groups WHERE id=?", BigDecimal.class, confirmed.orderGroupId())).isEqualByComparingTo(confirmed.totalAmount());
         verify(inventory, times(1)).linked(order);
         verify(inventory, never()).reserve(any());
+    }
+
+    @Test void subsequentOfferCreatesItsOwnOrderOnceAtOwnPriceAndDeadline() {
+        var first=won();consumer.receive(record(first));
+        jdbc().update("UPDATE orders SET status='CANCELED' WHERE reference_id=?",first.auctionId());
+        UUID nextBuyer=UUID.randomUUID(),offer=UUID.randomUUID();
+        var next=new AuctionWon(first.auctionId(),first.sellerId(),first.productId(),first.skuId(),nextBuyer,
+                "480000.00",first.currency(),first.title(),first.imageUrl(),1,Instant.now().minusSeconds(86400),
+                Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).plusSeconds(86400),offer);
+        consumer.receive(record(next));consumer.receive(record(next));
+        assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?",first.auctionId())).isEqualTo(2);
+        UUID order=jdbc().queryForObject("SELECT id FROM orders WHERE offer_id=?",UUID.class,offer);
+        assertThat(jdbc().queryForObject("SELECT user_id FROM orders WHERE id=?",UUID.class,order)).isEqualTo(nextBuyer);
+        assertThat(jdbc().queryForObject("SELECT total_amount FROM orders WHERE id=?",BigDecimal.class,order)).isEqualByComparingTo("480000.00");
+        assertThat(jdbc().queryForObject("SELECT payment_due_at FROM orders WHERE id=?",OffsetDateTime.class,order).toInstant()).isEqualTo(next.paymentDueAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        consumer.receive(record(first));assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?",first.auctionId())).isEqualTo(2);
+        var response=shipping.confirm(buyer(next),order,ADDRESS);
+        assertThat(response.totalAmount()).isEqualByComparingTo("510000.00");
+        var payload=JSON.readTree(jdbc().queryForObject("SELECT payload::text FROM outbox WHERE event_type='OrderCreated' AND aggregate_id=?",String.class,order.toString())).path("payload");
+        assertThat(payload.path("offerId").asString()).isEqualTo(offer.toString());
     }
 
     @Test void rejectsNonWinnerChangedAddressAndMissingHoldWithoutManifest() {
@@ -113,6 +138,23 @@ class AuctionSettlementTest {
         assertThat(order(won)).isNotNull();
     }
 
+    @Test void unavailableCostRollsBackTheEventAndRetryCapturesCostExactlyOnce() {
+        var won = won(); var message = record(won);
+        when(pricing.orderUnitCost(won.skuId(), won.productId())).thenThrow(new com.group5.common_core.exception.DomainException(
+                com.group5.commerceservice.shared.exception.CommerceErrorCode.CATALOG_UNAVAILABLE));
+        assertThatThrownBy(() -> consumer.receive(message)).isInstanceOf(com.group5.common_core.exception.DomainException.class);
+        assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?", won.auctionId())).isZero();
+        assertThat(count("SELECT count(*) FROM processed_events WHERE event_id=?", message.value().eventId())).isZero();
+        doReturn(new BigDecimal("500000.00")).when(pricing).orderUnitCost(won.skuId(), won.productId());
+        consumer.receive(message);
+        var order = order(won);
+        assertThat(jdbc().queryForObject("SELECT unit_cost_price FROM order_items WHERE order_id=?", BigDecimal.class, order))
+                .isEqualByComparingTo("500000.00");
+        when(pricing.orderUnitCost(won.skuId(), won.productId())).thenThrow(new IllegalStateException("Replay must not read Catalog"));
+        consumer.receive(message); consumer.receive(record(won));
+        assertThat(count("SELECT count(*) FROM orders WHERE reference_id=?", won.auctionId())).isEqualTo(1);
+    }
+
     @Test void paymentManifestFailureRollsBackAddressAndTotals() {
         var won = won(); consumer.receive(record(won)); UUID order = order(won);
         doThrow(new IllegalStateException("manifest failure")).when(events).checkoutPaymentRequested(any());
@@ -128,7 +170,7 @@ class AuctionSettlementTest {
                 .isInstanceOfSatisfying(com.group5.common_core.exception.DomainException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo("COMMERCE_INVENTORY_UNAVAILABLE"));
         when(inventory.linked(order)).thenReturn(ApiResponse.of(List.of(new InventoryReservationHttpClient.LinkedReservation(UUID.randomUUID(),warehouse,"HELD"))));
-        when(pricing.auctionShippingQuote(any(),any(),any(),any(),any())).thenThrow(new com.group5.common_core.exception.DomainException(com.group5.commerceservice.shared.exception.CommerceErrorCode.SHIPPING_UNAVAILABLE));
+        when(pricing.auctionShippingQuote(any(),any(),any(),any(),any(),any())).thenThrow(new com.group5.common_core.exception.DomainException(com.group5.commerceservice.shared.exception.CommerceErrorCode.SHIPPING_UNAVAILABLE));
         assertThatThrownBy(() -> shipping.confirm(buyer(won),order,ADDRESS))
                 .isInstanceOfSatisfying(com.group5.common_core.exception.DomainException.class,
                         error -> assertThat(error.getErrorCode()).isEqualTo("COMMERCE_SHIPPING_UNAVAILABLE"));

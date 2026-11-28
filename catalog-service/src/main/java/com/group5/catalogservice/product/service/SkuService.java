@@ -38,6 +38,13 @@ public class SkuService {
         this.productRepository = productRepository;
     }
 
+    /** Commerce reads the selling price and private cost together when creating an order. */
+    @Transactional(readOnly = true)
+    public SkuResponse getForOrder(UUID id) {
+        return toOwnerResponse(skuRepository.findById(id)
+                .orElseThrow(() -> new DomainException(CatalogErrorCode.SKU_NOT_FOUND)));
+    }
+
     // Tạo SKU sau khi kiểm tra quyền sở hữu sản phẩm và giá cả.
     @Transactional
     public SkuResponse create(
@@ -64,6 +71,7 @@ public class SkuService {
         sku.setSize(request.getSize().trim());
         sku.setPrice(request.getPrice());
         applyCostPrice(sku, request.getCostPrice());
+        requireCostForActiveListing(sku);
         applyShippingParcel(sku, request.getShippingParcel());
 
         return toOwnerResponse(saveSku(sku));
@@ -89,6 +97,7 @@ public class SkuService {
         sku.setSize(request.getSize().trim());
         sku.setPrice(request.getPrice());
         applyCostPrice(sku, request.getCostPrice());
+        requireCostForActiveListing(sku);
         applyShippingParcel(sku, request.getShippingParcel());
 
         return toOwnerResponse(saveSku(sku));
@@ -215,6 +224,12 @@ public class SkuService {
         sku.setShippingLengthCm(parcel.lengthCm());
         sku.setShippingWidthCm(parcel.widthCm());
         sku.setShippingHeightCm(parcel.heightCm());
+    }
+
+    private void requireCostForActiveListing(Skus sku) {
+        if (sku.getProduct().getStatus() == ProductStatus.ACTIVE && sku.getCostPrice() == null) {
+            throw new DomainException(CatalogErrorCode.SKU_COST_REQUIRED);
+        }
     }
 
     private void applyCostPrice(Skus sku, BigDecimal costPrice) {

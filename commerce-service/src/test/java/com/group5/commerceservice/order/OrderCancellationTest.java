@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import java.math.BigDecimal;
 
 import com.group5.commerceservice.cart.dto.CatalogClient;
@@ -346,6 +347,8 @@ class OrderCancellationTest {
     @Import({PromotionTestConfig.class, OrderService.class, OrderStateMachine.class, OrderEventPublisher.class, PricingService.class})
     static class JpaConfig {
         // Fixture báo giá tách riêng khỏi transport Shipping; các test này kiểm nghiệp vụ Order hiện hữu.
+        @Bean OrderCatalogClient orderCatalogClient() { return org.mockito.Mockito.mock(OrderCatalogClient.class); }
+
         @Bean
         OrderShippingService shipping() {
             OrderShippingService shipping = Mockito.mock(OrderShippingService.class);

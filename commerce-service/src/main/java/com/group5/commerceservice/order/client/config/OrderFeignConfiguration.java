@@ -16,8 +16,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.concurrent.TimeUnit;
+import java.util.List;
 
-/** Cấu hình chỉ gắn vào hai client checkout, không thay đổi các Feign client khác. */
+/** Bounded checkout calls relay the current buyer identity. */
 public class OrderFeignConfiguration {
     @Bean(destroyMethod = "close")
     public OrderHttpClient orderHttpClient(LoadBalancerClient loadBalancer, LoadBalancerClientFactory factory,
@@ -45,7 +46,6 @@ public class OrderFeignConfiguration {
     public RequestInterceptor orderBearerRelay() {
         return template -> {
             if (SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken token) {
-                // Đọc trên request thread trước khi transport dùng virtual thread, không lưu token trong singleton.
                 template.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.getToken().getTokenValue());
             }
         };

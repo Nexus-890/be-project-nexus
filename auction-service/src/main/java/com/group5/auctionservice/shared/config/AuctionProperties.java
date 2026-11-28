@@ -30,7 +30,10 @@ public class AuctionProperties {
     @Positive
     private int paymentDeadlineHours = 24;
 
-    private boolean reputationEnforcementEnabled = false;
+    @Positive
+    private int secondChanceOfferHours = 24;
+
+    private boolean reputationEnforcementEnabled = true;
 
     @NotNull
     @Positive

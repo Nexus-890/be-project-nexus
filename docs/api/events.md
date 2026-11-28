@@ -214,7 +214,7 @@ SHIPMENT and AUCTION. No HTTP endpoint or response shape is added.
 | OrderRefundRequested | PAYMENT | `buyerId` | Refund requested, seller order, amount, currency and reason. |
 | OrderRefundCompleted | PAYMENT | `buyerId` | Refund sent, seller order, amount and currency. |
 | AuctionCancelled | AUCTION | Distinct union of `bidderIds` and `sellerId` | Auction cancelled and reason. An empty bidder list still notifies the seller. |
-| AuctionPaymentTimeout | AUCTION | Distinct union of `winnerId` and `sellerId` | Auction payment deadline passed and the affected order. |
+| AuctionPaymentTimeout | AUCTION | Distinct union of `winnerId` and `sellerId` | The winner's order closed without payment (deadline passed or the winner cancelled it), so the seller can offer the next bidder. |
 
 ShipmentCreated records creation while tracking may still be pending and does not
 trigger an email. The shipped email uses ShipmentPickedUp, after tracking has been
@@ -299,6 +299,9 @@ The contract cell contains only `R2` for out-of-scope names. Each R1 link resolv
 | 36 | `AuctionWon` | [R1 — payload](#auctionwon) |
 | 37 | `AuctionFailed` | [R1 — payload](#auctionfailed) |
 | 38 | `AuctionPaymentTimeout` | [R1 — payload](#auctionpaymenttimeout) |
+| 38a | `SecondChanceOffered` | [R1 — payload](#secondchanceoffered) |
+| 38b | `SecondChanceDeclined` | [R1 — payload](#secondchancedeclined) |
+| 38c | `SecondChanceExpired` | [R1 — payload](#secondchanceexpired) |
 | 39 | `AuctionSettled` | [R1 — payload](#auctionsettled) |
 | 40 | `InventoryChecked` | R2 |
 | 41 | `InventoryReserved` | [R1 — payload](#inventoryreserved) |
@@ -382,7 +385,7 @@ Issue numbers identify implementation ownership, not completed runtime behavior.
 | `CategoryUpdated` | `nexus.catalog.events` | [#106](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/106) | notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): skip/no template; no notification recipient; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
 | `CategoryDeleted` | `nexus.catalog.events` | [#106](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/106) | notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): skip/no template; no notification recipient; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
 | `OrderCreated` | `nexus.commerce.events` | [#118](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/118), [#172](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/172) | notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): notify the buyer; auction-service [#173](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/173): settle AUCTION orders; catalog-service [#216](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/216): set has_order on the listed products; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
-| `OrderCancelled` | `nexus.commerce.events` | [#159](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/159), [#189](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/189) | shipment-service [#203](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/203): cancel at carrier and persist CANCELLED before pickup, or warn Support after pickup; inventory-service [#161](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/161): release HELD order reservations; notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): notify the buyer; payment-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157), [#247](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/247): close unpaid instructions or refund the funded child; auction-service [#208](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/208): timeout AUCTION only for PAYMENT_DEADLINE_EXPIRED; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
+| `OrderCancelled` | `nexus.commerce.events` | [#159](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/159), [#189](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/189) | shipment-service [#203](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/203): cancel at carrier and persist CANCELLED before pickup, or warn Support after pickup; inventory-service [#161](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/161): release HELD order reservations; notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): notify the buyer; payment-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157), [#247](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/247): close unpaid instructions or refund the funded child; auction-service [#208](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/208): timeout AUCTION for PAYMENT_DEADLINE_EXPIRED or an unpaid cancel by the winner; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
 | `OrderPaid` | `nexus.commerce.events` | [#156](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/156) | inventory-service [#160](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/160): confirm order reservations; shipment-service [#202](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/202): create one shipment using this trusted snapshot; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log |
 | `PayoutSucceeded` | `nexus.payment.events` | #257 | #192 event log; no buyer payment transition |
 | `PayoutFailed` | `nexus.payment.events` | #257 | #192 event log; no buyer payment transition |
@@ -436,7 +439,7 @@ Issue numbers identify implementation ownership, not completed runtime behavior.
 2. **Delivery/completion:** #202 consumes per-order OrderPaid with the trusted buyer/warehouse/shipping snapshot. #203 publishes normalized Shipment* changes. #204 applies ShipmentPickedUp -> SHIPPED and ShipmentDelivered -> DELIVERED; #258 receipt confirmation or its deadline job later emits OrderCompleted. Post-pickup progress (IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERY_FAILED, RETURNING, RETURNED) also confirms PAID -> SHIPPED if pickup was missed. Delivery received while PAID atomically records PAID -> SHIPPED -> DELIVERED; missing orders or PENDING payment remain durably pending. No new order enum is introduced. #242/#212 populate eligibility; #213 applies the unique canonical outcome and later UserRated inputs.
 3. **Unpaid cancellation:** #189/#159 cancel the complete group and its still-PENDING children atomically in commerce, publishing OrderGroupCancelled and OrderCancelled per child. Payment closes the immutable unpaid session/instructions. A raced successful receipt remains successful financial evidence; a late confirmation cannot resurrect cancelled orders, and #247 compensates each funded cancelled child's own share.
 4. **Paid child cancellation/refund:** R1 allows a PAID seller order to be cancelled until ShipmentPickedUp, with no handover request or request/ACK protocol. #189 publishes the final OrderCancelled; #203 consumes it idempotently. Before pickup, cancel any existing carrier booking through CarrierAdapter, then commit CANCELLED, one history row, one ShipmentCancelled outbox event and the processed marker. After pickup, change nothing and log one WARN for Support for the handled event. A missing shipment completes without error after recording a durable cancellation tombstone, so a later OrderPaid cannot create or book a cancelled order; manual creation then returns 409 SHIPMENT_ORDER_NOT_PAID. Validate the nonblank OrderCancelled reason, at most 500 characters, before any carrier cancellation. Preserve the valid reason in the tombstone and sanitize/truncate to 255 characters for tracking/outbox audit. Carrier cancellation failure remains retryable and must not be marked processed. OrderRefundRequested/Completed identify one child/instruction/refund; never refund the entire multi-seller receipt for each child.
-5. **Auction stock and settlement:** #209 AuctionCreated -> inventory hold/InventoryReserved. If the last unit is taken after the create precheck, Inventory writes AuctionStockRejected and Auction cancels the open auction with STOCK_UNAVAILABLE. AuctionFailed/AuctionCancelled -> release any existing hold/InventoryReleased; AuctionSettled -> link orderId without a stock movement; OrderPaid (#160) -> commit/InventoryCommitted; OrderCancelled (#161) -> release or return stock. #171 AuctionWon -> #172 singleton group/AUCTION order -> OrderCreated -> #173 AuctionSettled. The hold remains HELD until the order payment or cancellation outcome. #208 consumes only AUCTION OrderCancelled with PAYMENT_DEADLINE_EXPIRED and emits AuctionPaymentTimeout for #213's winner-only penalty.
+5. **Auction stock and settlement:** #209 AuctionCreated -> inventory hold/InventoryReserved. If the last unit is taken after the create precheck, Inventory writes AuctionStockRejected and Auction cancels the open auction with STOCK_UNAVAILABLE. AuctionFailed/AuctionCancelled -> release any existing hold/InventoryReleased; AuctionSettled -> link orderId without a stock movement; OrderPaid (#160) -> commit/InventoryCommitted; OrderCancelled (#161) -> release or return stock. #171 AuctionWon -> #172 singleton group/AUCTION order -> OrderCreated -> #173 AuctionSettled. The hold remains HELD until the order payment or cancellation outcome. #208 consumes AUCTION OrderCancelled with PAYMENT_DEADLINE_EXPIRED, or one the winner cancelled with paidAmount 0, and emits AuctionPaymentTimeout (reason PAYMENT_DEADLINE_EXPIRED or BUYER_CANCELLED); #213 penalises the winner only for PAYMENT_DEADLINE_EXPIRED. Seller POST then writes SecondChanceOffered; Inventory holds a new reservation identified by offerId and publishes SecondChanceStockReady (or SecondChanceStockRejected). Auction records readiness and publishes SecondChanceOfferReady for bidder email. Accept is blocked until ready; it emits AuctionWon with offerId and SecondChanceAccepted. Commerce creates one new order per offer, OrderCreated echoes offerId, and AuctionSettled echoes it to link that reservation. FE waits for a non-null orderId before address/payment. Declined/Expired release only that offer; no penalty. The next accepted winner can time out and start another cycle; Rating outcomes and penalty dedupe use the order identity. Original AuctionWon without offerId remains compatible. Cross-topic cancellation before order linking is persisted and applied when the matching projection arrives; pending stock waits durably for the old hold to release.
 6. **Logging/audit:** #192 independently consumes all eight domain topics and records the seven local notification/health types. #217's config audit delivery is a proposed durable internal handoff with no Kafka topic. Local logging does not subscribe to itself or create recursive notification events.
 
 The existing AuctionWon -> order snapshot mapping remains: winnerId -> buyer, sellerId -> seller, productId/skuId/title/imageUrl/quantity/finalPrice -> immutable order item, referenceId=auctionId, and paymentDueAt is preserved. #172 also creates the singleton group/manifest required by the new payment model. The shared AuctionWon payload validates the copied image and the fixed quantity of one before publication.
@@ -1031,7 +1034,7 @@ The STANDARD checkout publisher uses the existing `OrderEventPublisher` and tran
 
 - Topic: `nexus.commerce.events`.
 - Publisher: [#159](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/159), [#189](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/189).
-- Consumer: shipment-service [#203](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/203): cancel at carrier and persist CANCELLED before pickup, or warn Support after pickup; inventory-service [#161](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/161): release HELD order reservations; notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): notify the buyer; payment-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157), [#247](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/247): close unpaid instructions or refund the funded child; auction-service [#208](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/208): timeout AUCTION only for PAYMENT_DEADLINE_EXPIRED; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log.
+- Consumer: shipment-service [#203](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/203): cancel at carrier and persist CANCELLED before pickup, or warn Support after pickup; inventory-service [#161](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/161): release HELD order reservations; notification-service [#107](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/107): notify the buyer; payment-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157), [#247](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/247): close unpaid instructions or refund the funded child; auction-service [#208](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/208): timeout AUCTION for PAYMENT_DEADLINE_EXPIRED or an unpaid cancel by the winner; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log.
 - Envelope aggregateId: `orderId`; Kafka key: `orderId`.
 
 | Payload field | Meaning |
@@ -2740,6 +2743,11 @@ evidence. Provider account details, ciphertext, keys and free-form errors are ab
   "title": "AuctionWonPayload",
   "type": "object",
   "properties": {
+    "offerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Optional second-chance business identity. Absent on the first win; Commerce deduplicates subsequent orders by this ID. OrderCreated and AuctionSettled echo it."
+    },
     "auctionId": {
       "type": "string",
       "format": "uuid"
@@ -2940,7 +2948,7 @@ With no bids, #170/#171 commit FAILED and AuctionFailed together with reason=NO_
 
 - Topic: `nexus.auction.events`.
 - Publisher: [#208](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/208).
-- Consumer: rating-service [#213](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/213): apply the late-payment penalty to the winner once; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log; notification-service [#259](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/259): email the winner and seller once each.
+- Consumer: rating-service [#213](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/213): apply the late-payment penalty to the winner once, only for `PAYMENT_DEADLINE_EXPIRED`; notification-service [#192](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/192): event log; notification-service [#259](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/259): email the winner and seller once each.
 - Envelope aggregateId: `auctionId`; Kafka key: `auctionId`.
 
 | Payload field | Meaning |
@@ -2950,8 +2958,8 @@ With no bids, #170/#171 commit FAILED and AuctionFailed together with reason=NO_
 | `winnerId` | Winning buyer read from the auction, not an arbitrary bidder. |
 | `sellerId` | Seller context; never the penalty target. |
 | `paymentDueAt` | Original auction payment deadline. |
-| `timedOutAt` | Committed transition time to PAYMENT_TIMEOUT. |
-| `reason` | Exact #208 cancellation discriminator. |
+| `timedOutAt` | Committed transition time to PAYMENT_TIMEOUT; before `paymentDueAt` for `BUYER_CANCELLED`. |
+| `reason` | `PAYMENT_DEADLINE_EXPIRED` when the order expired, `BUYER_CANCELLED` when the winner cancelled the unpaid order before the deadline. |
 | `auctionVersion` | Committed auction version. |
 
 **Payload schema**
@@ -2989,7 +2997,7 @@ With no bids, #170/#171 commit FAILED and AuctionFailed together with reason=NO_
       "pattern": "Z$"
     },
     "reason": {
-      "const": "PAYMENT_DEADLINE_EXPIRED"
+      "enum": ["PAYMENT_DEADLINE_EXPIRED", "BUYER_CANCELLED"]
     },
     "auctionVersion": {
       "type": "integer",
@@ -3521,6 +3529,7 @@ If Commerce crashes after Inventory reserves stock but before the checkout trans
 - Publisher: inventory-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157).
 - Consumer: commerce-service [#157](https://git.fsoft-academy.edu.vn/hcm26_cpl_java_11/hcm26_cpl_java_11_group_5/-/work_items/157): cancel the PAID order and publish OrderCancelled for the refund.
 - Envelope aggregateId: `orderId`; Kafka key: `orderId`.
+- Not published when the expired stock was moved on to the seller warehouse and is still available there: inventory moves that quantity back to the reservation's warehouse with a pair of TRANSFER movements (reason `Moved back for a late payment`) and confirms the order.
 
 | Payload field | Meaning |
 | --- | --- |
@@ -5449,7 +5458,7 @@ The payload uses the same history/version/source/actor fields as ShipmentPickedU
 | `historyId` | Immutable reputation_history row. |
 | `userId` | Winner receiving the late-payment penalty. |
 | `operationId` | Stable business operation identity retained across retries. |
-| `sourceId` | Auction causing the one late-payment penalty. |
+| `sourceId` | Timed-out order UUID after #208, so another winner/order in the same auction has its own outcome. Historical events before #208 used auction UUID. |
 | `sourceVersion` | Source auction revision when available. |
 | `changeType` | Penalty source classification. |
 | `policyVersion` | Version of the policy actually applied. |
@@ -6911,9 +6920,73 @@ The local checks read this Markdown directly, parsed every JSON block with Decim
 
 These document/schema checks provide evidence for the examples and inventory. They do not complete the unchecked review decisions or assert that any Java publisher/consumer, carrier call, refund transfer or migration is implemented.
 
+## BidRequested command and live auction state (#253 / #267)
+
+`BidRequested` is an auction-service command on `nexus.auction.bids`, not an Outbid notification. The EventEnvelope aggregateId and Kafka key are both `auctionId`; eventVersion is 1. Provision the command topic from `infra/local-dev/kafka/topics.conf` before starting the listener. Producers write the QUEUED bid and command outbox in the same auction_db transaction. Only the owner-only result endpoint exposes an unprocessed or rejected request.
+
+Payload schema (Draft 7; additive properties allowed):
+
+```json
+{"type":"object","required":["auctionId","bidId","requestedAt"],"properties":{"auctionId":{"type":"string","format":"uuid"},"bidId":{"type":"string","format":"uuid"},"requestedAt":{"type":"string","format":"date-time"}},"additionalProperties":true}
+```
+
+Example payload:
+
+```json
+{"auctionId":"019a5509-abcd-7111-8111-111111111111","bidId":"019a5509-abcd-7111-8111-111111111113","requestedAt":"2026-11-16T10:00:00Z"}
+```
+
+The command references the authoritative bid row; the consumer never trusts a client-supplied processing amount or deadline. All instances share group `auction-bid-commands` and `IdempotentConsumer` name `auction-bid-command`. Processing serializes per auction and drains earlier committed QUEUED requests by `requested_at, id` through the triggering request, so multiple outbox relays publishing in a different order do not skip an already committed earlier request. The conditional price update remains inside that transaction. PLACED/REJECTED, auction price, anti-sniping extension, processed marker and any BidPlaced outbox rows commit together. Duplicate commands and a fresh eventId referring to a processed bid do not repeat price changes or BidPlaced. A failure rolls everything back for retry.
+
+Eligibility and anti-sniping use database `requested_at`, not consumer wall time. Scheduler ending and winner settlement wait for eligible QUEUED requests and coordinate with in-flight POST transactions through admission locks. A rejected request never becomes the winner or a public accepted-history entry. Existing BidPlaced payloads remain unchanged, including decimal-string amount and requestedAt-derived placedAt.
+
+For state delivery, each instance subscribes to `nexus.auction.events` under a distinct `auction-stream-<instance-id>` group with latest offsets. AuctionStarted, BidPlaced, AuctionEnded, AuctionWon, AuctionFailed, AuctionCancelled, AuctionSettled and AuctionPaymentTimeout trigger a 200 ms coalesced read after invalidating the one-second state cache. No processed_events marker is used for this broadcast: every instance must see the same event. The SSE event is named `state`, id is the auction version from the same cached snapshot, and data is exactly the GET/state data without ApiResponse. Heartbeats have no id. Reconnection always receives current state; historical event replay is unnecessary.
+
+### SecondChanceOffered
+
+Topic `nexus.auction.events`; aggregateId and Kafka key `auctionId`. Auction publishes only after the owner seller POSTs, in the offer transaction. Inventory reserves one unit identified by `offerId`, never by reusing the first order's reservation. Notification waits for `SecondChanceOfferReady`, so a pending/failed hold does not invite the bidder to buy unavailable stock.
+
+```json
+{"$schema":"http://json-schema.org/draft-07/schema#","title":"SecondChanceOfferedPayload","type":"object","required":["offerId","auctionId","sellerId","bidderId","skuId","amount","currency","expiresAt"],"properties":{"offerId":{"type":"string","format":"uuid"},"auctionId":{"type":"string","format":"uuid"},"sellerId":{"type":"string","format":"uuid"},"bidderId":{"type":"string","format":"uuid"},"skuId":{"type":"string","format":"uuid"},"amount":{"type":"string","pattern":"^[0-9]+\\.[0-9]{2}$"},"currency":{"const":"VND"},"expiresAt":{"type":"string","format":"date-time"}},"additionalProperties":true}
+```
+
+Example: `{"offerId":"00000000-0000-4000-8000-000000000005","auctionId":"00000000-0000-4000-8000-000000000003","sellerId":"00000000-0000-4000-8000-000000000004","bidderId":"00000000-0000-4000-8000-000000000002","skuId":"00000000-0000-4000-8000-000000000006","amount":"4800000.00","currency":"VND","expiresAt":"2026-11-21T10:00:00Z"}`.
+
+### SecondChanceDeclined
+
+Topic `nexus.auction.events`; aggregateId/key `auctionId`. Auction writes this fact with the one successful OFFERED -> DECLINED update. Inventory releases only the reservation for this offer; Notification emails seller once. No reputation penalty. A tombstone prevents a delayed Offered from taking stock after the decline.
+
+```json
+{"$schema":"http://json-schema.org/draft-07/schema#","title":"SecondChanceDeclinedPayload","type":"object","required":["offerId","auctionId","sellerId","bidderId"],"properties":{"offerId":{"type":"string","format":"uuid"},"auctionId":{"type":"string","format":"uuid"},"sellerId":{"type":"string","format":"uuid"},"bidderId":{"type":"string","format":"uuid"}},"additionalProperties":true}
+```
+
+### SecondChanceExpired
+
+Topic `nexus.auction.events`; aggregateId/key `auctionId`. Same four identity fields as Declined. The ShedLock expiry job writes this with OFFERED -> EXPIRED; stock rejection also terminates the offer with optional `reason=STOCK_UNAVAILABLE`. Inventory releases only this offer and Notification emails seller. No bidder penalty.
+
+```json
+{"$schema":"http://json-schema.org/draft-07/schema#","title":"SecondChanceExpiredPayload","type":"object","required":["offerId","auctionId","sellerId","bidderId"],"properties":{"offerId":{"type":"string","format":"uuid"},"auctionId":{"type":"string","format":"uuid"},"sellerId":{"type":"string","format":"uuid"},"bidderId":{"type":"string","format":"uuid"},"reason":{"type":"string"}},"additionalProperties":true}
+```
+
+### Second chance readiness and acceptance facts
+
+- Inventory publishes `SecondChanceStockReady(auctionId,offerId,reservationId)` or `SecondChanceStockRejected(auctionId,offerId,reason)` to `nexus.inventory.events`, aggregateId/key auctionId, in the stock/outcome transaction. An offer awaiting release of the previous order is persisted in `inventory_pending_offer_holds` and retried by ShedLock; it is not silently discarded after broker retries.
+- Auction consumes the readiness once, sets stockReady, and writes `SecondChanceOfferReady(offerId,auctionId,sellerId,bidderId,amount,currency,expiresAt)` to `nexus.auction.events`. Notification uses this bidder invitation rather than the earlier stock request. Duplicate stock acknowledgements do not create another invitation; the notification consumer also deduplicates by offerId/eventType.
+- Accept writes `SecondChanceAccepted(offerId,auctionId,sellerId,bidderId)` on the auction topic for seller email, together with AuctionWon. The latter adds optional offerId. Commerce's OrderCreated and Auction's AuctionSettled echo that optional identity, absent on the original winner. Money stays a decimal string in events, but offer HTTP DTOs use JSON numbers.
+- `AuctionPaymentTimeout` keeps its existing payload. Each distinct orderId within the auction may time out once; Rating's timeout sourceId is now that orderId. The V5 migration moves existing timeout sources/effects/history to their stored order ID without changing scores/history amounts, so old events remain deduplicated. `reputation_outcomes.auction_id` is indexed and no longer unique.
+
+See [the #208 runtime/test walkthrough](../testing/second-chance-offers.md). These facts use the same local transaction/outbox/processed-marker rules as the original settlement flow. They do not provide a transaction spanning service databases.
 
 ### Administrative identity events added by #211
 
 UserRegistered, UserPasswordChanged and UserUnlocked use `nexus.user.events`, aggregateId/Kafka key `userId`, and the standard EventEnvelope. Their payloads contain UUID `userId`, UUID `actorId` and a UTC timestamp: `registeredAt`, `changedAt` or `unlockedAt`, respectively. UserRegistered additionally contains the assigned fixed `roles` array. The user-service common-outbox write shares the profile transaction. These are administrative audit records; password values, hashes, reset tokens and complete profile/contact data are excluded. All three are included in the notification audit view through a new migration; previous authentication event deferrals do not suppress these administrative actions.
 
 For password/unlock remote success followed by a local commit failure, user-service retains an independent identity-operation journal. Its recovery worker emits the original UserPasswordChanged/UserUnlocked fact with additional `operationId`, `reconciled=true`, `profileReconciled`, and `remoteConfirmedAt` metadata. `changedAt`/`unlockedAt` is the audit recovery time in this case; `remoteConfirmedAt` records the confirmed remote response time. The outbox write and journal completion/review state commit together, so recovery emits at most one fact for that operation. The worker never repeats the password/unlock HTTP call. An unconfirmed remote result is retained for manual reconciliation and does not emit a successful event. See [the administrative recovery runbook](../testing/admin-user-management.md).
+
+### Commerce event retry and DLT
+
+Commerce uses the shared event listener factory with a service-owned error handler. The handler covers every Commerce listener, not only AuctionWon: `commerce-auction-won` (`nexus.auction.events`), `commerce-payment-events` (`nexus.payment.events`), `commerce-inventory-events` (`nexus.inventory.events`) and `commerce-shipment-events` (`nexus.shipment.events`). Catalog failures (`COMMERCE_CATALOG_UNAVAILABLE`, `COMMERCE_INVALID_CATALOG_RESPONSE`, `COMMERCE_ITEM_UNAVAILABLE`) and non-domain exceptions such as a database outage retry five times with 1/2/4/8/16-second backoff. Any other `DomainException`, for example an illegal order transition while applying a payment or shipment event, is treated as permanent and goes to the DLT on the first failure. Before this handler Commerce used the Spring default: ten immediate attempts, then the record was logged and skipped. Exhausted records are written to `nexus.commerce.dlq` with their original envelope/key and source/exception headers; a failed DLT publication fails recovery and leaves the source record unacknowledged. Invalid payloads and permanent business failures go directly to DLT; deserialization failures preserve the original bytes. Provision the topic from the local topic manifest before starting Commerce.
+
+Recovery after the retry window is an operator action: repair Catalog availability, machine credentials or seller-entered cost, then replay. Until then an auction stays WON with no order, so its payment deadline job has nothing to expire. The DLT is not an automatic retry queue.
+
+Replay uses `POST /api/v1/orders/dead-letters/replay` (ADMIN). `{"dryRun":true}` lists what is in `nexus.commerce.dlq` (eventId, eventType, original topic, key, failure time, exception message); add `eventIds` to narrow the list. `{"eventIds":[...],"dryRun":false}` republishes the latest dead letter of each named event to its original topic with the original key, value and non-DLT headers, so the consumer sees the same eventId and its processed-event marker keeps the replay idempotent. The copy goes to the original topic, so every other consumer group of that topic receives it again and relies on its own eventId deduplication; for `nexus.auction.events` that is catalog, inventory, notification, rating and the auction live stream, which may push the event to open auction pages once more. A record whose original topic is not one of the four above returns `UNSUPPORTED_TOPIC`; a malformed record has no eventId and cannot be replayed. The DLT is read from the beginning on every call (at most 1000 records, `truncated=true` beyond that) and its offsets are never committed, so a replayed record stays in the DLT; if it fails again it is appended once more and the newest copy is the one listed. Verify the order and processed marker afterwards. Cost is read before the processed-event/order transaction and auction reference lock; an existing auction order skips that remote read. See `docs/order-cost-snapshot-and-reputation-plan.md` in the repository root for deployment and seller cutover steps.

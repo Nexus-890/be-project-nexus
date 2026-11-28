@@ -42,6 +42,7 @@ class SkuUpdateTest {
         sku.setProduct(product);
         sku.setSkuCode("OLD");
         sku.setPrice(BigDecimal.TEN);
+        sku.setCostPrice(new BigDecimal("90000.00"));
         when(skus.findById(sku.getId())).thenReturn(Optional.of(sku));
         return sku;
     }

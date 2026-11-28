@@ -28,6 +28,9 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, Product
     Optional<Product> findByIdAndDeletedAtIsNull(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Product> findForStatusChangeByIdAndDeletedAtIsNull(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Product> findForDeleteByIdAndDeletedAtIsNull(UUID id);
 
     /**

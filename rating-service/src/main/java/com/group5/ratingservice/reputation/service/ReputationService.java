@@ -1,6 +1,8 @@
 package com.group5.ratingservice.reputation.service;
 
 import com.group5.ratingservice.reputation.dto.AdjustmentResult;
+import com.group5.ratingservice.reputation.dto.MyReputation;
+import com.group5.ratingservice.reputation.dto.PenaltyItem;
 import com.group5.ratingservice.reputation.dto.ReputationHistoryItem;
 import com.group5.ratingservice.reputation.dto.ReputationSnapshot;
 import com.group5.ratingservice.reputation.enums.TrustLevel;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +54,24 @@ public class ReputationService {
             requireReconciled(state);
             return state.snapshot(policy.version());
         }).orElseGet(() -> new ReputationSnapshot(userId, 50, TrustLevel.NEW, 0, 0, 0, 0, policy.version()));
+    }
+
+    @Transactional(readOnly = true)
+    public MyReputation mine(UUID userId) {
+        long penalties = store.penaltyCount(Objects.requireNonNull(userId));
+        return store.find(userId).map(state -> new MyReputation(state.getScore(), state.getTrustLevel(),
+                        state.getTotalTransaction(), state.getSuccessfulTransaction(), state.getFailedTransaction(),
+                        state.getRatingCount(), state.getRatingCount() == 0 ? null
+                                : BigDecimal.valueOf(state.getRatingScoreSum())
+                                        .divide(BigDecimal.valueOf(state.getRatingCount()), 1, RoundingMode.HALF_UP),
+                        state.getSuccessfulAuctionCount(), state.getFailedAuctionCount(), penalties,
+                        state.getPolicyVersion() == null ? policy.version() : state.getPolicyVersion()))
+                .orElseGet(() -> new MyReputation(50, TrustLevel.NEW, 0, 0, 0, 0, null, 0, 0, penalties, policy.version()));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PenaltyItem> penalties(UUID userId, int page, int size) {
+        return new PageImpl<>(store.penalties(userId, page, size), PageRequest.of(page, size), store.penaltyCount(userId));
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +138,8 @@ public class ReputationService {
         var fingerprint = input.fingerprint();
         store.source("USER_RATED", input.ratingId(), fingerprint);
         ReputationState state = store.lock(input.toUserId());
+        // The same aggregate lock serializes a late UserRated event with dispute approval.
+        if (store.hiddenRating(input.ratingId())) return false;
         UUID operation = operation("USER_RATED", input.ratingId());
         if (!store.claim("USER_RATED", input.ratingId(), input.toUserId(), operation, fingerprint)) return false;
         change(state, operation, "USER_RATED", input.ratingId(), 0L, eventId, SYSTEM, "Completed-order user rating",
@@ -128,15 +151,32 @@ public class ReputationService {
     }
 
     @Transactional
+    public void removeDisputedRating(UUID ratingId, UUID userId, UUID disputeId, UUID actor, String reason) {
+        ReputationState state = store.lock(userId, actor);
+        requireReconciled(state);
+        store.hideRating(ratingId, actor);
+        UUID operation = operation("RATING_DISPUTE_APPROVED", ratingId);
+        var fingerprint = Map.of("ratingId", ratingId, "disputeId", disputeId, "actorId", actor);
+        if (!store.claim("RATING_DISPUTE_APPROVED", ratingId, userId, operation, fingerprint)) return;
+        var appliedScore = store.appliedRatingScore(ratingId, userId);
+        change(state, operation, "RATING_DISPUTE_APPROVED", ratingId, 0L, null, actor, reason, aggregate -> {
+            if (appliedScore.isPresent()) {
+                aggregate.setRatingCount(Math.decrementExact(aggregate.getRatingCount()));
+                aggregate.setRatingScoreSum(Math.subtractExact(aggregate.getRatingScoreSum(), appliedScore.get()));
+            }
+        }, null);
+    }
+
+    @Transactional
     public boolean timeout(ReputationInputs.Timeout input, UUID eventId) {
         var fingerprint = input.fingerprint();
         store.outcome(input.orderId(), input.auctionId(), "PAYMENT_TIMEOUT", fingerprint);
-        store.source("AUCTION_PAYMENT_TIMEOUT", input.auctionId(), fingerprint);
+        store.source("AUCTION_PAYMENT_TIMEOUT", input.orderId(), fingerprint);
         ReputationState state = store.lock(input.winnerId());
-        UUID operation = operation("AUCTION_PAYMENT_TIMEOUT", input.auctionId());
-        if (!store.claim("AUCTION_PAYMENT_TIMEOUT", input.auctionId(), input.winnerId(), operation, fingerprint)) return false;
+        UUID operation = operation("AUCTION_PAYMENT_TIMEOUT", input.orderId());
+        if (!store.claim("AUCTION_PAYMENT_TIMEOUT", input.orderId(), input.winnerId(), operation, fingerprint)) return false;
         int penalty = policy.timeoutPenalty();
-        change(state, operation, "AUCTION_PAYMENT_TIMEOUT", input.auctionId(), input.auctionVersion(), eventId, SYSTEM,
+        change(state, operation, "AUCTION_PAYMENT_TIMEOUT", input.orderId(), input.auctionVersion(), eventId, SYSTEM,
                 "Auction payment deadline expired", aggregate -> {
                     aggregate.setPenaltyPoints(Math.addExact(aggregate.getPenaltyPoints(), penalty));
                     aggregate.setTotalTransaction(Math.incrementExact(aggregate.getTotalTransaction()));

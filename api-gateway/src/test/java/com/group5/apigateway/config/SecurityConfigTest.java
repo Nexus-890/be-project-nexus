@@ -72,6 +72,7 @@ import static org.mockito.Mockito.when;
                 "spring.config.name=api-gateway-security-test",
                 "spring.main.web-application-type=reactive",
                 "spring.cloud.config.enabled=false",
+                "spring.cloud.gateway.server.webflux.httpclient.response-timeout=500ms",
                 "eureka.client.enabled=false",
                 "spring.cloud.discovery.enabled=true",
                 "management.tracing.export.zipkin.enabled=false",
@@ -139,6 +140,42 @@ class SecurityConfigTest {
         assertThat(SERVICE_LOG).containsExactly("GET /api/v1/auctions/mine", "GET /api/v1/bids/mine");
         assertThat(FORWARDED_TOKENS).hasSize(2);
     }
+    /** SSE công khai đi qua route riêng, không bị timeout HTTP ngắn hoặc gom buffer. */
+    @Test
+    void auctionStreamFlushesStateAndHeartbeatThroughGateway() {
+        var route = routeLocator.getRoutes().filter(value -> value.getId().equals("auction-stream")).blockFirst();
+        assertThat(route).isNotNull();
+        assertThat(route.getOrder()).isEqualTo(-2);
+        assertThat(route.getMetadata()).containsEntry("response-timeout", -1);
+        var response = client.get().uri("/api/v1/auctions/" + ID + "/stream")
+                .exchange().expectStatus().isOk()
+                .expectHeader().valueEquals("X-Accel-Buffering", "no")
+                .expectHeader().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM)
+                .returnResult(new org.springframework.core.ParameterizedTypeReference<org.springframework.http.codec.ServerSentEvent<String>>() { });
+        var messages = response.getResponseBody().take(2).collectList().block(Duration.ofSeconds(5));
+        assertThat(messages).hasSize(2);
+        assertThat(messages.getFirst().event()).isEqualTo("state");
+        assertThat(messages.getFirst().id()).isEqualTo("7");
+        assertThat(messages.getFirst().data()).isEqualTo("{\"currentPrice\":1200000}");
+        assertThat(messages.getLast().event()).isEqualTo("heartbeat");
+    }
+
+    /** Gateway giữ nguyên bearer để auction-service kiểm tra ownership của kết quả bid. */
+    @Test
+    void privateBidResultRequiresBidPrivilegeAndForwardsToken() {
+        String path = "/api/v1/auctions/" + ID + "/bids/22222222-2222-4222-8222-222222222222";
+        client.get().uri(path).exchange().expectStatus().isUnauthorized();
+        client.get().uri(path).header(HttpHeaders.AUTHORIZATION,
+                "Bearer " + token(SIGNING_KEY, claims -> claims.claim("privileges", List.of("AUCTION.VIEW_BID_HISTORY"))))
+                .exchange().expectStatus().isForbidden();
+        String bearer = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("privileges", List.of("AUCTION.BID")));
+        client.get().uri(path).header(HttpHeaders.AUTHORIZATION, bearer).exchange().expectStatus().isOk();
+        assertThat(FORWARDED_TOKENS).containsExactly(bearer);
+        // Poll kết quả dùng quota đọc 600/phút, không tiêu quota POST 100/phút của cùng IP.
+        verify(rateLimiter).isAllowed("auction-read", "gateway-test-client");
+        verify(rateLimiter, never()).isAllowed("auction-service", "gateway-test-client");
+    }
+
     private static final String ID = "11111111-1111-4111-8111-111111111111";
     private static final String ME = "/api/v1/users/me";
     private static final String ISSUER = "http://localhost:18080/realms/nexus";
@@ -155,7 +192,8 @@ class SecurityConfigTest {
             "payment-service", startDomainServer("payment-service"),
             "shipment-service", startDomainServer("shipment-service"),
             "rating-service", startDomainServer("rating-service"),
-            "inventory-service", startDomainServer("inventory-service"));
+            "inventory-service", startDomainServer("inventory-service"),
+            "auction-service", startDomainServer("auction-service"));
     private static final List<String> DOMAIN_LOG = new CopyOnWriteArrayList<>();
     private static final AtomicBoolean RATE_LIMITED = new AtomicBoolean();
 
@@ -271,6 +309,53 @@ class SecurityConfigTest {
                     .expectBody().jsonPath("$.code").isEqualTo("UNAUTHENTICATED");
         }
         assertThat(SERVICE_LOG).isEmpty();
+    }
+
+    @Test
+    void notificationSettingsStreamAndModerationRequireTheirExplicitPrivilege() {
+        var endpoints = Map.ofEntries(
+                Map.entry("GET /api/v1/notifications/preferences", "NOTIFICATION.VIEW"),
+                Map.entry("PUT /api/v1/notifications/preferences", "NOTIFICATION.MANAGE_PREFERENCE"),
+                Map.entry("GET /api/v1/notifications/stream", "NOTIFICATION.VIEW"),
+                Map.entry("GET /api/v1/reputations/" + ID + "/restrictions", "REPUTATION.VIEW"),
+                Map.entry("POST /api/v1/reputations/" + ID + "/restrictions", "USER.REPUTATION.ADJUST"),
+                Map.entry("DELETE /api/v1/reputations/" + ID + "/restrictions/" + ID, "USER.REPUTATION.ADJUST"),
+                Map.entry("POST /api/v1/ratings/" + ID + "/disputes", "REPUTATION.RATE"),
+                Map.entry("GET /api/v1/ratings/disputes", "USER.REPUTATION.VIEW"),
+                Map.entry("PATCH /api/v1/ratings/disputes/" + ID, "USER.REPUTATION.ADJUST"));
+        String withoutPrivilege = "Bearer " + token(SIGNING_KEY, claims -> { });
+        for (var endpoint : endpoints.entrySet()) {
+            String[] parts = endpoint.getKey().split(" ", 2);
+            HttpMethod method = HttpMethod.valueOf(parts[0]);
+            client.method(method).uri(parts[1]).exchange().expectStatus().isUnauthorized();
+            client.method(method).uri(parts[1]).header(HttpHeaders.AUTHORIZATION, withoutPrivilege)
+                    .exchange().expectStatus().isForbidden();
+        }
+        assertThat(SERVICE_LOG).isEmpty();
+        for (var endpoint : endpoints.entrySet()) {
+            String[] parts = endpoint.getKey().split(" ", 2);
+            String bearer = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("privileges", List.of(endpoint.getValue())));
+            client.method(HttpMethod.valueOf(parts[0])).uri(parts[1]).header(HttpHeaders.AUTHORIZATION, bearer)
+                    .exchange().expectStatus().isOk();
+        }
+        assertThat(SERVICE_LOG).containsExactlyInAnyOrderElementsOf(endpoints.keySet());
+    }
+
+    @Test
+    void administrativeDeliveryReadsRequireAdminRoleRatherThanRecipientPrivilege() {
+        String buyer = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("privileges", List.of("NOTIFICATION.VIEW"))
+                .claim("roles", List.of("BUYER")));
+        String support = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("roles", List.of("SUPPORT_STAFF")));
+        String admin = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("roles", List.of("ADMIN")));
+        for (String path : List.of("/api/v1/notifications/deliveries", "/api/v1/notifications/deliveries/" + ID)) {
+            client.get().uri(path).exchange().expectStatus().isUnauthorized();
+            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, buyer).exchange().expectStatus().isForbidden();
+            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, support).exchange().expectStatus().isForbidden();
+        }
+        assertThat(SERVICE_LOG).isEmpty();
+        for (String path : List.of("/api/v1/notifications/deliveries", "/api/v1/notifications/deliveries/" + ID)) {
+            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, admin).exchange().expectStatus().isOk();
+        }
     }
 
     @Test
@@ -630,6 +715,102 @@ class SecurityConfigTest {
     }
 
     @Test
+    void adminPayoutAndBankCollectionsRejectSellerAndSupportAndRouteAdminToPayment() {
+        for (String path : List.of("/api/v1/payments/payouts", "/api/v1/payments/seller-bank-accounts")) {
+            int before = SERVICE_LOG.size();
+            client.get().uri(path).exchange().expectStatus().isUnauthorized();
+            for (String role : List.of("BUYER", "SELLER", "SUPPORT_STAFF")) {
+                client.get().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                                claims -> claims.claim("roles", List.of(role)).claim("privileges", List.of("ORDER.REFUND"))))
+                        .exchange().expectStatus().isForbidden();
+            }
+            assertThat(SERVICE_LOG).hasSize(before);
+            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                            claims -> claims.claim("roles", List.of("ADMIN"))))
+                    .exchange().expectStatus().isOk();
+            assertThat(SERVICE_LOG).hasSize(before + 1).contains("GET " + path);
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+            var routes = routeLocator.getRoutes().filterWhen(route -> route.getPredicate().apply(exchange))
+                    .collectList().block();
+            assertThat(routes).hasSize(1);
+            assertThat(routes.getFirst().getUri().toString()).isEqualTo("lb://payment-service");
+        }
+    }
+
+    @Test
+    void manualExecutionAllowsAdminAndSupportButNoPrivilegeCanReplaceTheRole() {
+        String base = "/api/v1/payments/manual-payouts";
+        String attempt = base + "/" + ID + "/attempts/" + ID;
+        String[][] operations = {
+                {"GET", base}, {"GET", base + "/capabilities"}, {"GET", base + "/" + ID},
+                {"POST", base + "/" + ID + "/readiness-check"}, {"POST", base + "/" + ID + "/claims"},
+                {"POST", attempt + "/qr-issuances"}, {"GET", attempt + "/qr"},
+                {"POST", attempt + "/release"}, {"POST", attempt + "/evidence"},
+                {"GET", attempt + "/evidence/" + ID}, {"POST", attempt + "/confirmation"},
+                {"POST", attempt + "/problems"}
+        };
+        for (String[] operation : operations) {
+            HttpMethod method = HttpMethod.valueOf(operation[0]);
+            int before = DOMAIN_LOG.size();
+            client.method(method).uri(operation[1]).exchange().expectStatus().isUnauthorized();
+            for (List<String> roles : List.of(List.<String>of(), List.of("BUYER"), List.of("SELLER"))) {
+                client.method(method).uri(operation[1]).header(HttpHeaders.AUTHORIZATION,
+                                "Bearer " + token(SIGNING_KEY, c -> c.claim("roles", roles)
+                                        .claim("privileges", List.of("ORDER.REFUND", "MANUAL_PAYOUT.EXECUTE"))))
+                        .exchange().expectStatus().isForbidden();
+            }
+            client.method(method).uri(operation[1]).header(HttpHeaders.AUTHORIZATION,
+                            "Bearer " + token(SIGNING_KEY, c -> c.claim("roles", List.of("ADMIN"))
+                                    .expirationTime(Date.from(Instant.now().minusSeconds(120)))))
+                    .exchange().expectStatus().isUnauthorized();
+            assertThat(DOMAIN_LOG).hasSize(before);
+            for (String role : List.of("ADMIN", "SUPPORT_STAFF")) {
+                client.method(method).uri(operation[1]).header(HttpHeaders.AUTHORIZATION,
+                                "Bearer " + token(SIGNING_KEY, c -> c.claim("roles", List.of(role))))
+                        .exchange().expectStatus().isOk();
+            }
+            assertThat(DOMAIN_LOG).hasSize(before + 2)
+                    .contains("payment-service " + method + " " + operation[1]);
+        }
+    }
+
+    @Test
+    void manualFinancialReviewIsAdminOnlyAndSellerReceiptNeedsSellerIdentity() {
+        String base = "/api/v1/payments/manual-payouts/" + ID;
+        String attempt = base + "/attempts/" + ID;
+        for (String path : List.of(attempt + "/resolution", base + "/retries",
+                attempt + "/receipt-disputes/" + ID + "/reviews")) {
+            int before = DOMAIN_LOG.size();
+            for (String role : List.of("SUPPORT_STAFF", "SELLER", "BUYER")) {
+                client.post().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                                c -> c.claim("roles", List.of(role)).claim("privileges", List.of("ORDER.REFUND"))))
+                        .exchange().expectStatus().isForbidden();
+            }
+            assertThat(DOMAIN_LOG).hasSize(before);
+            client.post().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                            c -> c.claim("roles", List.of("ADMIN"))))
+                    .exchange().expectStatus().isOk();
+        }
+        for (String action : List.of("receipt-confirmations", "receipt-disputes")) {
+            String path = "/api/v1/payments/payouts/" + ID + "/manual-attempts/" + ID + "/" + action;
+            int before = DOMAIN_LOG.size();
+            for (String role : List.of("ADMIN", "SUPPORT_STAFF", "BUYER")) {
+                client.post().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                                c -> c.claim("roles", List.of(role))))
+                        .exchange().expectStatus().isForbidden();
+            }
+            assertThat(DOMAIN_LOG).hasSize(before);
+            for (List<String> roles : List.of(List.of("SELLER"), List.of("ADMIN", "SELLER"),
+                    List.of("SUPPORT_STAFF", "SELLER"))) {
+                client.post().uri(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(SIGNING_KEY,
+                                c -> c.claim("roles", roles)))
+                        .exchange().expectStatus().isOk();
+            }
+            assertThat(DOMAIN_LOG).hasSize(before + 3);
+        }
+    }
+
+    @Test
     void auctionScheduleRequiresUpdatePrivilegeAndDoesNotInheritPublicGet() {
         String path = "/api/v1/auctions/" + ID + "/schedule";
         client.post().uri(path).exchange().expectStatus().isUnauthorized();
@@ -699,15 +880,16 @@ class SecurityConfigTest {
     @Test
     void catalogSearchAndFlatCategoriesArePublicReads() {
         client.get().uri("/api/v1/products/search?q=ao%20thun").exchange().expectStatus().isOk();
+        client.get().uri("/api/v1/products/discovery?type=popular").exchange().expectStatus().isOk();
         client.get().uri("/api/v1/categories?level=2").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/categories").exchange().expectStatus().isUnauthorized();
-        assertThat(SERVICE_LOG).hasSize(2);
+        assertThat(SERVICE_LOG).hasSize(3);
     }
 
     @Test
     void literalRoutesSwaggerActuatorAndUnknownPathsAreNotPublic() {
         for (String path : List.of("/api/v1/products/mine",
-                "/api/v1/products/discovery", "/api/v1/products/not-a-uuid",
+                "/api/v1/products/not-a-uuid",
                 "/api/v1/auctions/mine", "/api/v1/auctions/not-a-uuid", "/api/v1/auctions/not-a-uuid/bids",
                 "/api/v1/auctions/not-a-uuid/state",
                 "/swagger-ui.html", "/actuator/health", "/unrouted")) {
@@ -731,7 +913,7 @@ class SecurityConfigTest {
     void guestCartPoliciesAllowAnonymousButStillRejectInvalidBearerAndProtectMerge() {
         for (SecurityConfig.Endpoint endpoint : permissions.endpoints()) {
             if (!endpoint.allowGuest()) continue;
-            String path = endpoint.path().replace("{id}", ID);
+            String path = endpoint.path().replace("{id}", ID).replace("{bidId}", ID);
             client.method(endpoint.method()).uri(path).header("X-Guest-Token", "guest-owner")
                     .exchange().expectStatus().isOk();
             client.method(endpoint.method()).uri(path).header("X-Guest-Token", "guest-owner")
@@ -895,7 +1077,8 @@ class SecurityConfigTest {
 
     // Thay path variable bằng fixture thật để kiểm tra cả policy cấu hình theo key.
     private static String concretePath(String path) {
-        return path.replace("{id}", ID).replace("{userId}", ID).replace("{imageId}", ID)
+        return path.replace("{id}", ID).replace("{bidId}", ID).replace("{userId}", ID).replace("{imageId}", ID).replace("{offerId}", ID)
+                .replace("{payoutId}", ID).replace("{attemptId}", ID).replace("{evidenceId}", ID).replace("{disputeId}", ID)
                 .replace("{key}", "NOTIFICATION_RETRY_LIMIT")
                 .replace("{provider}", "sandbox");
     }
@@ -954,6 +1137,7 @@ class SecurityConfigTest {
                 exchange.getResponseBody().write(body);
                 exchange.close();
             });
+            server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
             server.start();
             return server;
         } catch (Exception ex) {
@@ -1014,7 +1198,21 @@ class SecurityConfigTest {
                 DOMAIN_LOG.add(serviceId + " " + request);
                 String bearer = exchange.getRequestHeaders().getFirst(HttpHeaders.AUTHORIZATION);
                 if (bearer != null) FORWARDED_TOKENS.add(bearer);
-                byte[] body = serviceId.getBytes(StandardCharsets.UTF_8);
+                // Stub thực sự flush hai chunk cách nhau hơn timeout mặc định của Gateway.
+                if (serviceId.equals("auction-service") && exchange.getRequestURI().getPath().endsWith("/stream")) {
+                    exchange.getResponseHeaders().set(HttpHeaders.CONTENT_TYPE, MediaType.TEXT_EVENT_STREAM_VALUE);
+                    exchange.sendResponseHeaders(200, 0);
+                    try {
+                        exchange.getResponseBody().write("id:7\nevent:state\ndata:{\"currentPrice\":1200000}\n\n".getBytes(StandardCharsets.UTF_8));
+                        exchange.getResponseBody().flush();
+                        Thread.sleep(1100);
+                        exchange.getResponseBody().write("event:heartbeat\ndata:alive\n\n".getBytes(StandardCharsets.UTF_8));
+                        exchange.getResponseBody().flush();
+                    } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                    finally { exchange.close(); }
+                    return;
+                }
+                byte[] body = (serviceId.equals("auction-service") ? "downstream" : serviceId).getBytes(StandardCharsets.UTF_8);
                 boolean rejected = exchange.getRequestHeaders().containsKey("X-Test-Require-Provider-Auth")
                         && !fixtureSignature(payload).equals(exchange.getRequestHeaders().getFirst("X-Provider-Signature"));
                 exchange.getResponseHeaders().set("X-Test-Owning-Service", serviceId);
@@ -1022,6 +1220,7 @@ class SecurityConfigTest {
                 exchange.getResponseBody().write(body);
                 exchange.close();
             });
+            server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
             server.start();
             return server;
         } catch (Exception ex) {

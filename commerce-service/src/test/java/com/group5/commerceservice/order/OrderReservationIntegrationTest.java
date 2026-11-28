@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.order.dto.request.CreateOrderRequest;
@@ -41,6 +42,7 @@ class OrderReservationIntegrationTest {
                     "1003646", "1000001", "VN"), "SEPAY");
     @Autowired OrderService orders;
     @Autowired CatalogClient catalog;
+    @Autowired private OrderCatalogClient orderCatalogClient;
     @Autowired InventoryClient inventory;
     @Autowired OrderShippingService shipping;
     @Autowired OrderEventPublisher events;
@@ -48,7 +50,7 @@ class OrderReservationIntegrationTest {
     private OffsetDateTime expiry;
 
     @BeforeEach void dependencies() {
-        reset(catalog, inventory, shipping, events);
+        reset(orderCatalogClient, catalog, inventory, shipping, events);
         expiry = OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(30).truncatedTo(ChronoUnit.MICROS);
         when(inventory.reserve(any(), anyList())).thenAnswer(call -> new InventoryClient.Reservation(
                 ((List<?>) call.getArgument(1)).stream().map(ignored -> UUID.randomUUID()).toList(), WAREHOUSE, expiry));
@@ -98,6 +100,51 @@ class OrderReservationIntegrationTest {
                 assertThat(order.orderGroupId()).isEqualTo(group.orderGroupId()));
     }
 
+    @Test void eachSellerOrderStoresTheWarehouseItsStockIsHeldIn() {
+        var buyer = cart(2);
+        var warehouses = new java.util.HashMap<UUID, UUID>();
+        doAnswer(call -> {
+            List<InventoryClient.Item> items = call.getArgument(1);
+            var orders = items.stream().map(InventoryClient.Item::orderId).distinct()
+                    .map(order -> new InventoryClient.OrderWarehouse(order,
+                            warehouses.computeIfAbsent(order, ignored -> UUID.randomUUID()))).toList();
+            return new InventoryClient.Reservation(items.stream().map(x -> UUID.randomUUID()).toList(),
+                    orders.getFirst().warehouseId(), expiry, orders);
+        }).when(inventory).reserve(any(), anyList());
+
+        var group = orders.create(buyer, UUID.randomUUID().toString(), REQUEST).response();
+
+        assertThat(warehouses).hasSize(2);
+        assertThat(group.orders()).allSatisfy(order -> assertThat(jdbc().queryForObject(
+                "SELECT shipping_info->>'warehouseId' FROM orders WHERE id = ?", String.class, order.orderId()))
+                .isEqualTo(warehouses.get(order.orderId()).toString()));
+    }
+
+    @Test void aSellerWarehousePickupIsQuotedAndStoredOnlyWhenTheStockIsHeldThere() {
+        var buyer = cart(2);
+        var otherWarehouse = UUID.randomUUID();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(inventory.pickup(any(), anyList())).thenAnswer(call -> java.util.Optional.of(new OrderShippingService.Pickup(
+                calls.getAndIncrement() == 0 ? WAREHOUSE : otherWarehouse, "201", "20309", "12 Kim Mã")));
+        when(shipping.offer(any(), anyList(), any())).thenAnswer(call -> new OrderShippingService.Offer(
+                new OrderShippingService.Parcel(1000, 20, 15, 10), "STANDARD", List.of(new OrderShippingService.Option(
+                "GHN", "GHN", new BigDecimal("31000.00"), expiry.plusDays(2), true)), call.getArgument(2)));
+
+        var group = orders.create(buyer, UUID.randomUUID().toString(), REQUEST).response();
+
+        verify(inventory, times(2)).pickup(any(), anyList());
+        verify(shipping, never()).quote(any(), anyList());
+        assertThat(group.orders()).allSatisfy(order -> assertThat(order.shippingFee()).isEqualByComparingTo("31000.00"));
+        var stored = group.orders().stream().map(order -> jdbc().queryForObject(
+                "SELECT shipping_info->>'pickupAddress' FROM orders WHERE id = ?", String.class, order.orderId())).toList();
+        assertThat(stored).filteredOn(java.util.Objects::nonNull).singleElement().satisfies(pickup -> {
+            assertThat(pickup).contains("\"line1\": \"12 Kim Mã\"");
+            assertThat(pickup).contains("\"wardCode\": \"20309\"");
+            assertThat(pickup).contains("\"provinceCode\": \"201\"");
+        });
+        assertThat(stored).filteredOn(java.util.Objects::isNull).hasSize(1);
+    }
+
     @Test void insufficientStockRollsBackBothSellerOrdersGroupAndCart() {
         var buyer = cart(2);
         when(inventory.reserve(any(), anyList())).thenThrow(new DomainException(CommerceErrorCode.INSUFFICIENT_STOCK,
@@ -116,7 +163,8 @@ class OrderReservationIntegrationTest {
         assertThatThrownBy(() -> orders.create(buyer, UUID.randomUUID().toString(), REQUEST))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("COMMERCE_SHIPPING_UNAVAILABLE");
         assertUnchanged(buyer);
-        verifyNoInteractions(inventory, events);
+        verify(inventory, never()).reserve(any(), anyList());
+        verifyNoInteractions(events);
     }
 
     @Test void inventoryTimeoutRollsBackSavedOrdersAndLeavesCartActive() {
@@ -164,9 +212,10 @@ class OrderReservationIntegrationTest {
             jdbc().update("INSERT INTO cart_items(cart_id,product_id,sku_id,quantity,price) VALUES(?,?,?,1,150000)", cart, product, skuId);
             var sku = new CatalogSkuResponse();
             sku.setId(skuId); sku.setProductId(product); sku.setPrice(new BigDecimal("150000.00"));
+            sku.setCostPrice(new BigDecimal("25000.00"));
             sku.setStatus("ACTIVE"); sku.setSkuCode("SKU-" + skuId.toString().substring(0,8));
             sku.setShippingParcel(new CatalogSkuResponse.ShippingParcel(1000,20,15,10));
-            when(catalog.getSkuById(skuId)).thenReturn(ApiResponse.of(sku));
+            when(orderCatalogClient.getOrderSkuById(skuId)).thenReturn(ApiResponse.of(sku));
             when(catalog.getProductById(product)).thenReturn(ApiResponse.of(new CatalogClient.ProductResponse(
                     product,seller,"Stored product","ACTIVE",List.of())));
         }

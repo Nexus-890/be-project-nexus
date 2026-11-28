@@ -1,5 +1,6 @@
 package com.group5.commerceservice.order;
 
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.dto.CatalogSkuResponse;
 import com.group5.commerceservice.cart.entity.CartItem;
@@ -25,8 +26,10 @@ import static org.mockito.Mockito.when;
 
 class PricingServiceTest {
     private final CatalogClient catalogClient = mock(CatalogClient.class);
-    private final PricingService pricingService = new PricingService(catalogClient,
-            mock(com.group5.commerceservice.order.service.OrderShippingService.class));
+    private final OrderCatalogClient orderCatalogClient = mock(OrderCatalogClient.class);
+    private final PricingService pricingService = new PricingService(catalogClient, orderCatalogClient,
+            mock(com.group5.commerceservice.order.service.OrderShippingService.class),
+            mock(com.group5.commerceservice.order.service.InventoryClient.class));
 
     @Test
     void changedPriceReportsBothFiguresAndRefreshesTheCartForConfirmation() {
@@ -45,7 +48,7 @@ class PricingServiceTest {
         assertThat(item.getUnitPrice()).isEqualByComparingTo("180000.00");
 
         assertThat(pricingService.revalidate(List.of(item))).containsEntry(item.getSkuId(), sku);
-        verify(catalogClient, times(2)).getSkuById(item.getSkuId());
+        verify(orderCatalogClient, times(2)).getOrderSkuById(item.getSkuId());
     }
 
     @Test
@@ -56,7 +59,7 @@ class PricingServiceTest {
         assertThat(pricingService.revalidate(List.of(item))).containsExactlyEntriesOf(
                 Map.of(item.getSkuId(), sku));
         assertThat(item.getUnitPrice()).isEqualByComparingTo("150000.00");
-        verify(catalogClient).getSkuById(item.getSkuId());
+        verify(orderCatalogClient).getOrderSkuById(item.getSkuId());
     }
 
     @Test
@@ -68,7 +71,7 @@ class PricingServiceTest {
         assertThat(pricingService.revalidate(List.of(item))).containsEntry(item.getSkuId(), sku);
 
         assertThat(item.getUnitPrice()).isEqualByComparingTo("150000.00");
-        verify(catalogClient).getSkuById(item.getSkuId());
+        verify(orderCatalogClient).getOrderSkuById(item.getSkuId());
     }
 
     @Test
@@ -142,6 +145,41 @@ class PricingServiceTest {
         assertThat(item.getUnitPrice()).isEqualByComparingTo("150000.00");
     }
 
+    @Test
+    void missingPurchaseCostRejectsNewStandardAndAuctionOrders() {
+        CartItem line = item(1, "150000.00");
+        currentSku(line, "150000.00").setCostPrice(null);
+        assertInvalid(() -> pricingService.revalidate(List.of(line)));
+        assertInvalid(() -> pricingService.orderUnitCost(line.getSkuId(), line.getProductId()));
+        org.mockito.Mockito.verifyNoInteractions(catalogClient);
+    }
+
+    @Test
+    void explicitZeroCostIsCapturedAndAnAuctionRejectsTheWrongProduct() {
+        CartItem line = item(1, "150000.00");
+        currentSku(line, "150000.00").setCostPrice(BigDecimal.ZERO);
+        assertThat(pricingService.revalidate(List.of(line)).get(line.getSkuId()).getCostPrice())
+                .isEqualByComparingTo("0.00");
+        assertThat(pricingService.orderUnitCost(line.getSkuId(), line.getProductId())).isZero();
+        assertInvalid(() -> pricingService.orderUnitCost(line.getSkuId(), UUID.randomUUID()));
+    }
+
+    @Test
+    void privateCatalogFailureNeverFallsBackToAnUnknownCost() {
+        CartItem line = item(1, "150000.00");
+        when(orderCatalogClient.getOrderSkuById(line.getSkuId())).thenThrow(
+                new DomainException(com.group5.commerceservice.shared.exception.CommerceErrorCode.CATALOG_UNAVAILABLE));
+        DomainException failure = assertThrows(DomainException.class,
+                () -> pricingService.revalidate(List.of(line)));
+        assertThat(failure.getErrorCode()).isEqualTo("COMMERCE_CATALOG_UNAVAILABLE");
+        org.mockito.Mockito.verifyNoInteractions(catalogClient);
+    }
+
+    private void assertInvalid(Runnable operation) {
+        assertThat(assertThrows(DomainException.class, operation::run).getErrorCode())
+                .isEqualTo("COMMERCE_INVALID_CATALOG_RESPONSE");
+    }
+
     private CartItem item(long id, String price) {
         CartItem item = new CartItem();
         item.setId(new UUID(0, id));
@@ -158,8 +196,9 @@ class PricingServiceTest {
         sku.setProductId(item.getProductId());
         sku.setSkuCode("SKU-" + item.getSkuId());
         sku.setPrice(new BigDecimal(price));
+        sku.setCostPrice(new BigDecimal("25000.00"));
         sku.setStatus("ACTIVE");
-        when(catalogClient.getSkuById(item.getSkuId())).thenReturn(ApiResponse.of(sku));
+        when(orderCatalogClient.getOrderSkuById(item.getSkuId())).thenReturn(ApiResponse.of(sku));
         return sku;
     }
 }

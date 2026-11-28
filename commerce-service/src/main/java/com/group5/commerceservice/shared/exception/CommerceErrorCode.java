@@ -56,11 +56,14 @@ public enum CommerceErrorCode implements ErrorCode {
     INVALID_PARCEL(HttpStatus.CONFLICT, "The combined seller parcel exceeds shipping limits"),
     INVALID_SHIPPING_ADDRESS(HttpStatus.BAD_REQUEST, "The shipping address is invalid"),
     SHIPPING_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY, "No shipping service is available for this order"),
+    SHIPPING_CARRIER_UNAVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY, "The selected carrier does not deliver this order; choose another carrier"),
     INVALID_ORDER_AMOUNT(HttpStatus.CONFLICT, "An item price or order total cannot be represented as numeric(19,2)"),
     ORDER_NOT_CANCELLABLE(HttpStatus.CONFLICT, "The order can no longer be cancelled"),
     RESERVED_CANCEL_REASON(HttpStatus.BAD_REQUEST, "This cancellation reason is reserved for payment expiry"),
     AUCTION_SHIPPING_CONFLICT(HttpStatus.CONFLICT, "The auction order cannot confirm this shipping address"),
-    AUCTION_HOLD_NOT_LINKED(HttpStatus.CONFLICT, "The auction hold is not linked to this order yet");
+    AUCTION_HOLD_NOT_LINKED(HttpStatus.CONFLICT, "The auction hold is not linked to this order yet"),
+    INVALID_DEAD_LETTER_REPLAY(HttpStatus.BAD_REQUEST, "Name the eventIds to replay, or set dryRun to list the dead letters"),
+    DEAD_LETTER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "The commerce dead-letter topic is unavailable; retry later");
 
     private final HttpStatus status;
     private final String message;

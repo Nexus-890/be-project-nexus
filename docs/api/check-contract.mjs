@@ -21,6 +21,9 @@ const services = {
     'src/main/java/com/group5/userservice/address/AddressController.java',
     'src/main/java/com/group5/userservice/seller/SellerController.java',
     'src/main/java/com/group5/userservice/seller/SellerApplicationController.java',
+    'src/main/java/com/group5/userservice/avatar/AvatarController.java',
+    'src/main/java/com/group5/userservice/password/PasswordChangeController.java',
+    'src/main/java/com/group5/userservice/password/PasswordResetController.java',
   ],
   'catalog-service': [
     'src/main/java/com/group5/catalogservice/category/CategoryController.java',
@@ -33,6 +36,7 @@ const services = {
     'src/main/java/com/group5/commerceservice/checkout/controller/CheckoutController.java',
     'src/main/java/com/group5/commerceservice/order/controller/OrderController.java',
     'src/main/java/com/group5/commerceservice/order/controller/OrderShippingSnapshotController.java',
+    'src/main/java/com/group5/commerceservice/order/summary/OrderSummaryController.java',
     'src/main/java/com/group5/commerceservice/order/OrderReceiptController.java',
     'src/main/java/com/group5/commerceservice/order/OrderReceiptConfirmationController.java',
     'src/main/java/com/group5/commerceservice/order/AuctionShippingController.java',
@@ -45,25 +49,33 @@ const services = {
     'src/main/java/com/group5/notificationservice/delivery/DeliveryController.java',
     'src/main/java/com/group5/notificationservice/eventlog/EventLogController.java',
     'src/main/java/com/group5/notificationservice/eventlog/AuditLogController.java',
+    'src/main/java/com/group5/notificationservice/delivery/AdminDeliveryController.java',
+    'src/main/java/com/group5/notificationservice/preference/NotificationPreferenceController.java',
+    'src/main/java/com/group5/notificationservice/stream/NotificationStreamController.java',
   ],
   'payment-service': [
     'src/main/java/com/group5/paymentservice/payment/controller/PaymentController.java',
     'src/main/java/com/group5/paymentservice/payment/controller/RefundController.java',
     'src/main/java/com/group5/paymentservice/payment/controller/SepayWebhookController.java',
-    'src/main/java/com/group5/paymentservice/sellerbank/BankAccountController.java',
-    'src/main/java/com/group5/paymentservice/payout/PayoutController.java',
-    'src/main/java/com/group5/paymentservice/payout/PayoutCallbackController.java',
+    'src/main/java/com/group5/paymentservice/sellerbank/controller/BankAccountController.java',
+    'src/main/java/com/group5/paymentservice/payout/controller/PayoutController.java',
+    'src/main/java/com/group5/paymentservice/payout/controller/PayoutCallbackController.java',
+    'src/main/java/com/group5/paymentservice/payout/controller/ManualPayoutController.java',
+    'src/main/java/com/group5/paymentservice/payout/controller/SellerPayoutReceiptController.java',
   ],
   'inventory-service': [
     'src/main/java/com/group5/inventoryservice/inventory/InventoryController.java',
     'src/main/java/com/group5/inventoryservice/warehouse/controller/WarehouseController.java',
     'src/main/java/com/group5/inventoryservice/reservation/controller/ReservationController.java',
     'src/main/java/com/group5/inventoryservice/reservation/controller/InternalReservationController.java',
+    'src/main/java/com/group5/inventoryservice/warehouse/controller/InternalWarehouseController.java',
   ],
   'auction-service': [
+    'src/main/java/com/group5/auctionservice/offer/SecondChanceOfferController.java',
     'src/main/java/com/group5/auctionservice/auction/AuctionController.java',
     'src/main/java/com/group5/auctionservice/bidding/MyBidController.java',
     'src/main/java/com/group5/auctionservice/bidding/BidController.java',
+    'src/main/java/com/group5/auctionservice/stream/AuctionStreamController.java',
   ],
   'shipment-service': [
     'src/main/java/com/group5/shipmentservice/shipping/controller/CarrierController.java',
@@ -71,12 +83,16 @@ const services = {
     'src/main/java/com/group5/shipmentservice/shipping/controller/ShipmentController.java',
     'src/main/java/com/group5/shipmentservice/shipping/controller/ShipmentStatusController.java',
     'src/main/java/com/group5/shipmentservice/shipping/controller/CarrierWebhookController.java',
+    'src/main/java/com/group5/shipmentservice/shipping/controller/CarrierPerformanceController.java',
   ],
   'rating-service': [
     'src/main/java/com/group5/ratingservice/rating/controller/RatingController.java',
     'src/main/java/com/group5/ratingservice/reputation/controller/ReputationController.java',
     'src/main/java/com/group5/ratingservice/reputation/controller/ReputationHistoryController.java',
     'src/main/java/com/group5/ratingservice/eligibility/controller/EligibilityController.java',
+    'src/main/java/com/group5/ratingservice/reputation/controller/MyReputationController.java',
+    'src/main/java/com/group5/ratingservice/moderation/controller/DisputeController.java',
+    'src/main/java/com/group5/ratingservice/moderation/controller/RestrictionController.java',
   ],
 };
 const normalize = (route) => route.replace(/\{[^}]+\}/g, '{}');
@@ -87,6 +103,7 @@ for (const [service, controllers] of Object.entries(services)) {
   for (const controller of controllers) {
     const source = readFileSync(resolve(root, service, controller), 'utf8');
     const base = source.match(/@RequestMapping\("([^"]+)"\)/)?.[1] ?? '';
+    // Nhận cả value/path và produces để kiểm tra đầy đủ endpoint SSE.
     const methods = source.matchAll(/@(Get|Post|Put|Patch|Delete)Mapping(?:\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"[^)]*\))?/g);
     for (const method of methods) {
       const key = `${method[1].toUpperCase()} ${normalize(base + (method[2] ?? ''))}`;

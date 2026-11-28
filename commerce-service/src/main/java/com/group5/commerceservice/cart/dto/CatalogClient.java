@@ -8,16 +8,13 @@ import java.util.List;
 import java.util.UUID;
 import com.group5.common_core.model.ApiResponse;
 
-@FeignClient(
-        name = "catalog-service",
-        path = "/api/v1"
-)
+@FeignClient(name = "catalog-service")
 public interface CatalogClient {
 
-    @GetMapping("/skus/{id}")
+    @GetMapping("/api/v1/skus/{id}")
     ApiResponse<CatalogSkuResponse> getSkuById(@PathVariable("id") UUID id);
 
-    @GetMapping("/products/{id}")
+    @GetMapping("/api/v1/products/{id}")
     ApiResponse<ProductResponse> getProductById(@PathVariable("id") UUID id);
 
     record ProductResponse(UUID id, UUID sellerId, String name, String status, List<ImageResponse> images) { }

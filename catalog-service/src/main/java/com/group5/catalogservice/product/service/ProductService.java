@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 import java.util.function.Function;
 import java.time.OffsetDateTime;
 import com.group5.catalogservice.product.OrderReferenceChecker;
+import com.group5.catalogservice.reputation.SellingEligibilityClient;
 import com.group5.catalogservice.shared.config.CatalogProperties;
 import com.group5.catalogservice.product.entity.Product;
 import com.group5.catalogservice.product.enums.ProductStatus;
@@ -36,6 +37,7 @@ import org.springframework.stereotype.Service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 @Service
@@ -48,6 +50,7 @@ public class ProductService {
     private final ProductSlugGenerator productSlugGenerator;
     private final OrderReferenceChecker orderReferenceChecker;
     private final CatalogProperties catalogProperties;
+    private final SellingEligibilityClient sellingEligibility;
 
     @Transactional
     public void deleteProduct(UUID id, CurrentUser currentUser) {
@@ -169,6 +172,16 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
+    public List<ProductResponse> discover(String type, int size) {
+        if (!List.of("popular", "new").contains(type) || size < 1 || size > 24) {
+            throw new DomainException(CatalogErrorCode.DATA_INVALID, "Invalid product discovery parameters");
+        }
+        List<ProductResponse> products = productRepository.discover(type.equals("popular"), size);
+        attachImages(new PageImpl<>(products));
+        return products;
+    }
+
+    @Transactional(readOnly = true)
     public Page<ProductResponse> searchProducts(UUID categoryId, String q, String sort, String listingType,
                                                 BigDecimal maxPrice, int page, int size) {
         validatePagination(page, size);
@@ -242,8 +255,13 @@ public class ProductService {
     }
     //method này để check xem đún owner product khum
     private Product findEditableProduct(UUID product_id, CurrentUser currentUser) {
+        return findEditableProduct(product_id, currentUser, false);
+    }
+
+    private Product findEditableProduct(UUID product_id, CurrentUser currentUser, boolean lock) {
         requirePrivilege(currentUser, "PRODUCT.UPDATE");
-        Product product = productRepository.findByIdAndDeletedAtIsNull(product_id)
+        Product product = (lock ? productRepository.findForStatusChangeByIdAndDeletedAtIsNull(product_id)
+                : productRepository.findByIdAndDeletedAtIsNull(product_id))
                 .orElseThrow(() -> new DomainException(CatalogErrorCode.PRODUCT_NOT_FOUND));
         if (!currentUser.hasRole("ADMIN") && !product.getSellerId().equals(currentUser.id())) {
             throw new DomainException(CatalogErrorCode.UNAUTHORIZED);
@@ -253,7 +271,7 @@ public class ProductService {
     @Transactional
     public ProductResponse changeStatusProduct(UUID productId, ChangeStatusRequest request, CurrentUser currentUser) {
         //tránh guest
-        Product product = findEditableProduct(productId, currentUser);
+        Product product = findEditableProduct(productId, currentUser, true);
 
         ProductStatus previousStatus = product.getStatus();
         ProductStatus targetStatus = request.status();
@@ -262,6 +280,14 @@ public class ProductService {
             throw new DomainException(
                     CatalogErrorCode.INVALID_PRODUCT_STATUS_TRANSITION
             );
+        }
+
+        if (targetStatus == ProductStatus.ACTIVE) {
+            sellingEligibility.requireEligible(product.getSellerId());
+            if (product.getSkuses().stream().anyMatch(sku -> sku.getStatus() == com.group5.catalogservice.product.enums.SkuStatus.ACTIVE
+                    && sku.getCostPrice() == null)) {
+                throw new DomainException(CatalogErrorCode.SKU_COST_REQUIRED);
+            }
         }
 
         product.setStatus(targetStatus);

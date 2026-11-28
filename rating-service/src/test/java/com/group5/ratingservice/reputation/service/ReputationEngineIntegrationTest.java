@@ -73,7 +73,7 @@ class ReputationEngineIntegrationTest extends RatingPostgresIntegrationTest {
     void clear() {
         reset(outbox);
         properties.setVersion("reputation-policy-1");
-        jdbc.execute("TRUNCATE reputation_adjustment_requests,reputation_history,reputation_effects,reputation_sources,reputation_outcomes,ratings,rating_eligibility,user_reputations,outbox,processed_events");
+        jdbc.execute("TRUNCATE rating_disputes,reputation_restrictions,reputation_moderation_audit,reputation_adjustment_requests,reputation_history,reputation_effects,reputation_sources,reputation_outcomes,ratings,rating_eligibility,user_reputations,outbox,processed_events");
     }
 
     @Test
@@ -135,6 +135,24 @@ class ReputationEngineIntegrationTest extends RatingPostgresIntegrationTest {
         assertThat(penalty.path("userId").asString()).isEqualTo(order.buyerId().toString());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox WHERE aggregate_id<>? OR topic<>?", Long.class,
                 order.buyerId().toString(), Topics.RATING)).isZero();
+    }
+
+    @Test
+    void sameAuctionCanTimeoutTwoWinnersThenCompleteAnotherOffer() {
+        Order first=order(UUID.randomUUID());
+        Order second=new Order(UUID.randomUUID(),UUID.randomUUID(),first.sellerId(),first.auctionId());
+        Order third=new Order(UUID.randomUUID(),UUID.randomUUID(),first.sellerId(),first.auctionId());
+        consumer.auction(timeout(first,UUID.randomUUID(),1));
+        consumer.auction(timeout(second,UUID.randomUUID(),2));
+        consumer.auction(timeout(second,UUID.randomUUID(),3));
+        consumer.commerce(completion(third,UUID.randomUUID(),1));
+        assertThat(reputations.get(first.buyerId()).failedTransaction()).isEqualTo(1);
+        assertThat(reputations.get(second.buyerId()).failedTransaction()).isEqualTo(1);
+        assertThat(reputations.get(third.buyerId()).successfulTransaction()).isEqualTo(1);
+        assertThat(reputations.get(first.sellerId()).failedTransaction()).isZero();
+        assertThat(reputations.get(first.sellerId()).successfulTransaction()).isEqualTo(1);
+        assertThat(count("reputation_outcomes")).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reputation_history WHERE change_type='AUCTION_PAYMENT_TIMEOUT'",Long.class)).isEqualTo(2);
     }
 
     @Test

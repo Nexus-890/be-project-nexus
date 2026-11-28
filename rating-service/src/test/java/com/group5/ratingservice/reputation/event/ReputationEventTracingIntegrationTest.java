@@ -43,7 +43,7 @@ class ReputationEventTracingIntegrationTest extends RatingPostgresIntegrationTes
 
     @BeforeEach
     void clear() {
-        jdbc.execute("TRUNCATE reputation_adjustment_requests,reputation_history,reputation_effects,reputation_sources,reputation_outcomes,ratings,rating_eligibility,user_reputations,outbox,processed_events");
+        jdbc.execute("TRUNCATE rating_disputes,reputation_restrictions,reputation_moderation_audit,reputation_adjustment_requests,reputation_history,reputation_effects,reputation_sources,reputation_outcomes,ratings,rating_eligibility,user_reputations,outbox,processed_events");
         assertThat(tracer.currentSpan()).isNull();
     }
 
@@ -107,6 +107,21 @@ class ReputationEventTracingIntegrationTest extends RatingPostgresIntegrationTes
             parent.end();
         }
         assertThat(tracer.currentSpan()).isNull();
+    }
+
+    @Test
+    void buyerCancelledAuctionOrderAppliesNoPenalty() {
+        var record = input("AuctionPaymentTimeout", UUID.randomUUID(), UUID.randomUUID());
+        var payload = (tools.jackson.databind.node.ObjectNode) record.value().payload().deepCopy();
+        payload.put("reason", "BUYER_CANCELLED");
+        var cancelled = new EventEnvelope<>(UUID.randomUUID(), "AuctionPaymentTimeout", record.value().aggregateId(),
+                Instant.now(), "input", (JsonNode) payload);
+
+        consumer.auction(new ConsumerRecord<>(Topics.AUCTION, 0, 0, record.key(), cancelled));
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reputation_history", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reputations", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox", Long.class)).isZero();
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.group5.commerceservice.order;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.commerceservice.order.client.OrderCatalogClient;
 import com.group5.commerceservice.order.client.InventoryReservationHttpClient;
 import com.group5.commerceservice.order.client.OrderRemoteExecutor;
 import com.group5.commerceservice.order.client.ShippingQuoteHttpClient;
@@ -48,6 +49,7 @@ class OrderReservationHttpTest {
     private final AtomicInteger calls = new AtomicInteger();
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private volatile String bearer;
+    private volatile String query;
     private volatile String reply;
     private volatile int status = 201;
     private volatile long delay;
@@ -64,6 +66,7 @@ class OrderReservationHttpTest {
             calls.incrementAndGet();
             bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             bearer = exchange.getRequestHeaders().getFirst("Authorization");
+            query = exchange.getRequestURI().getRawQuery();
             try {
                 if (delay > 0) Thread.sleep(delay);
                 byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
@@ -183,6 +186,25 @@ class OrderReservationHttpTest {
     }
 
     @Test
+    void eachOrderKeepsTheSellerWarehouseInventoryReturned() {
+        var other = UUID.randomUUID();
+        var otherWarehouse = UUID.randomUUID();
+        String orders = ",\"orders\":[{\"orderId\":\"" + order + "\",\"warehouseId\":\"" + warehouse
+                + "\"},{\"orderId\":\"" + other + "\",\"warehouseId\":\"" + otherWarehouse + "\"}]}}";
+        reply = success().replace("[\"", "[\"" + UUID.randomUUID() + "\",\"").replaceFirst("}}$", orders);
+        var items = List.of(new InventoryClient.Item(order, sku, 2), new InventoryClient.Item(other, UUID.randomUUID(), 1));
+        var reservation = client(5).reserve(group, items);
+        assertThat(reservation.warehouseFor(order)).isEqualTo(warehouse);
+        assertThat(reservation.warehouseFor(other)).isEqualTo(otherWarehouse);
+
+        reply = success().replaceFirst("}}$", ",\"orders\":[{\"orderId\":\"" + other + "\",\"warehouseId\":\""
+                + otherWarehouse + "\"}]}}");
+        assertUnavailable(client(5));
+        reply = success().replaceFirst("}}$", ",\"orders\":[{\"orderId\":\"" + order + "\",\"warehouseId\":7}]}}");
+        assertUnavailable(client(5));
+    }
+
+    @Test
     void invalidEnvelopeAndInvalidReservationNeverBecomeSuccess() {
         for (String body : List.of("{\"data\":{}}", success().replace("\"warehouseId\":\"" + warehouse + "\"", "\"warehouseId\":null"),
                 success().replace(OffsetDateTime.now().plusMinutes(30).getYear() + "-", "2000-"),
@@ -206,8 +228,150 @@ class OrderReservationHttpTest {
         assertThat(calls).hasValue(1);
     }
 
+    @Test
+    void sellerPickupIsReadWithTheBuyerTokenAndOnlyACompleteMatchingPickupIsAccepted() {
+        UUID seller = UUID.randomUUID();
+        List<UUID> skus = List.of(UUID.fromString("00000000-0000-0000-0000-0000000000b2"),
+                UUID.fromString("00000000-0000-0000-0000-0000000000a1"));
+        status = 200;
+        UUID sellerWarehouse = UUID.randomUUID();
+        String valid = "{\"code\":0,\"message\":\"response success\",\"data\":{\"warehouseId\":\"" + sellerWarehouse
+                + "\",\"sellerId\":\"" + seller + "\",\"provinceCode\":\"201\",\"wardCode\":\"20309\",\"line1\":\"12 Kim Mã\"}}";
+        reply = valid;
+        assertThat(client(5).pickup(seller, skus)).contains(new OrderShippingService.Pickup(sellerWarehouse, "201", "20309", "12 Kim Mã"));
+        assertThat(bearer).isEqualTo("Bearer test-token");
+        assertThat(query).isEqualTo("sellerId=" + seller + "&skuIds=" + skus.get(1) + "&skuIds=" + skus.get(0));
+        reply = "{\"code\":0,\"message\":\"response success\",\"data\":null}";
+        assertThat(client(5).pickup(seller, skus)).isEmpty();
+        assertThat(client(5).pickup(null, skus)).isEmpty();
+        assertThat(client(5).pickup(seller, List.of())).isEmpty();
+        for (String body : List.of(valid.replace(seller.toString(), UUID.randomUUID().toString()),
+                valid.replace("\"20309\"", "\"20A\""), valid.replace("\"12 Kim Mã\"", "\" \""),
+                valid.replace("\"warehouseId\":\"" + sellerWarehouse + "\",", ""), valid.replace("\"code\":0", "\"code\":3"))) {
+            reply = body;
+            assertThatThrownBy(() -> client(5).pickup(seller, skus)).isInstanceOfSatisfying(DomainException.class,
+                    error -> assertThat(error.getErrorCode()).isEqualTo("COMMERCE_INVENTORY_UNAVAILABLE"));
+        }
+        status = 403;
+        reply = "{\"code\":\"FORBIDDEN\"}";
+        assertThatThrownBy(() -> client(5).pickup(seller, skus)).isInstanceOfSatisfying(DomainException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo("COMMERCE_FORBIDDEN"));
+    }
+
     private FeignInventoryClient client(int threshold) {
         return new FeignInventoryClient(feign(InventoryReservationHttpClient.class), new OrderRemoteExecutor(threshold, 30000), mapper);
+    }
+
+    @Test
+    void auctionLinkedReservationArrayUsesItsOwnDtoAndRelaysTheBuyer() {
+        status=200;UUID reservation=UUID.randomUUID();
+        reply="{\"code\":0,\"message\":\"response success\",\"data\":[{\"reservationId\":\""+reservation+
+                "\",\"warehouseId\":\""+warehouse+"\",\"status\":\"HELD\"}],\"page\":{\"number\":0,\"size\":1,\"totalElements\":1,\"totalPages\":1}}";
+        var result=feign(InventoryReservationHttpClient.class).linked(order);
+        assertThat(result.data()).containsExactly(new InventoryReservationHttpClient.LinkedReservation(reservation,warehouse,"HELD"));
+        assertThat(bearer).isEqualTo("Bearer test-token");
+        reply="{\"code\":0,\"message\":\"response success\",\"data\":[]}";
+        assertThat(feign(InventoryReservationHttpClient.class).linked(order).data()).isEmpty();
+        reply="{\"code\":0,\"message\":\"response success\",\"data\":[{\"fee\":1,\"carrier\":\"GHN\",\"serviceType\":\"STANDARD\",\"estimatedDeliveryAt\":\"2031-01-01T10:00:00Z\"}]}";
+        assertThatThrownBy(()->feign(InventoryReservationHttpClient.class).linked(order)).isInstanceOf(feign.codec.DecodeException.class);
+    }
+
+    @Test
+    void catalogCostReadUsesCachedMachineTokenAndValidatesPrivatePayload() throws Exception {
+        var tokenCalls = new AtomicInteger();
+        server.createContext("/realms/nexus/protocol/openid-connect/token", exchange -> {
+            tokenCalls.incrementAndGet();
+            byte[] json = "{\"access_token\":\"machine-token\",\"token_type\":\"Bearer\",\"expires_in\":300}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(200,json.length); exchange.getResponseBody().write(json); exchange.close();
+        });
+        var tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/realms/nexus", "test-machine-secret");
+        var http = Feign.builder().contract(new SpringMvcContract()).client(transport)
+                .encoder((body,type,template)->template.body(mapper.writeValueAsString(body)))
+                .decoder(new OrderCatalogClient.Configuration().orderResponseDecoder(mapper)).retryer(Retryer.NEVER_RETRY)
+                .requestInterceptor(new OrderCatalogClient.Configuration().orderCatalogBearer(tokens))
+                .target(OrderCatalogClient.class,"http://127.0.0.1:"+server.getAddress().getPort());
+        var product=UUID.randomUUID();
+        status=200;
+        reply="{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\""+sku+"\",\"productId\":\""+product+"\",\"price\":100,\"costPrice\":0}}";
+        assertThat(http.getOrderSkuById(sku).data().getCostPrice()).isZero();
+        assertThat(http.getOrderSkuById(sku).data().getPrice()).isEqualByComparingTo("100");
+        assertThat(bearer).isEqualTo("Bearer machine-token");
+        reply=reply.replace("\"costPrice\":0","\"costPrice\":null");
+        assertThatThrownBy(() -> http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
+        assertThat(tokenCalls).hasValue(1);
+        reply=reply.replace("\"costPrice\":null","\"costPrice\":\"bad\"");
+        assertThatThrownBy(()->http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
+        reply="{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\""+sku+"\",\"price\":100}}";
+        assertThatThrownBy(() -> http.getOrderSkuById(sku)).isInstanceOf(feign.codec.DecodeException.class);
+        delay=1500;
+        tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport, "http://127.0.0.1:"+server.getAddress().getPort()+"/slow-token", "test-machine-secret");
+        try(var budget=OrderRequestDeadline.start(50)) {
+            assertThatThrownBy(tokens::accessToken).isInstanceOf(DomainException.class);
+        }
+    }
+
+    @Test
+    void malformedTokensAndMissingSecretFailWithoutLeakingCredentials() {
+        status = 200;
+        for (String json : List.of("not json", "{}",
+                "{\"access_token\":123,\"expires_in\":300,\"token_type\":\"Bearer\"}",
+                "{\"access_token\":\"token\",\"expires_in\":0,\"token_type\":\"Bearer\"}",
+                "{\"access_token\":\"token\",\"expires_in\":300,\"token_type\":\"Basic\"}")) {
+            reply = json;
+            var tokens = new OrderCatalogClient.CatalogCostTokenProvider(transport,
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/issuer", "private-secret");
+            assertThatThrownBy(tokens::accessToken).isInstanceOfSatisfying(DomainException.class, error -> {
+                assertThat(error.getErrorCode()).isEqualTo("COMMERCE_CATALOG_UNAVAILABLE");
+                assertThat(error.getMessage()).doesNotContain("private-secret", json);
+            });
+        }
+        int sent = calls.get();
+        var missing = new OrderCatalogClient.CatalogCostTokenProvider(transport,
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/issuer", "");
+        assertThatThrownBy(missing::accessToken).isInstanceOf(DomainException.class);
+        assertThat(calls).hasValue(sent);
+    }
+
+    @Test
+    void publicCatalogClientKeepsItsOwnDecoderAndNeedsNoMachineSecret() {
+        var runner = new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withUserConfiguration(CatalogClients.class)
+                .withPropertyValues(
+                        "spring.cloud.openfeign.client.config.catalog-service.url=http://127.0.0.1:" + server.getAddress().getPort(),
+                        "spring.cloud.openfeign.client.config.orderCatalogClient.url=http://127.0.0.1:" + server.getAddress().getPort(),
+                        "nexus.order.catalog-costs.client-secret=");
+        status = 200;
+        var product = UUID.randomUUID();
+        reply = "{\"code\":0,\"message\":\"response success\",\"data\":{\"id\":\"" + sku
+                + "\",\"productId\":\"" + product + "\",\"price\":100}}";
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            var publicClient = context.getBean(com.group5.commerceservice.cart.dto.CatalogClient.class);
+            assertThat(publicClient.getSkuById(sku).data().getPrice()).isEqualByComparingTo("100");
+            int publicCalls = calls.get();
+            assertThatThrownBy(() -> context.getBean(OrderCatalogClient.class).getOrderSkuById(sku))
+                    .isInstanceOf(DomainException.class);
+            assertThat(calls).hasValue(publicCalls);
+            assertThat(publicClient.getSkuById(sku).data().getProductId()).isEqualTo(product);
+        });
+    }
+
+    @org.springframework.context.annotation.Configuration(proxyBeanMethods = false)
+    @org.springframework.cloud.openfeign.EnableFeignClients(clients = {
+            com.group5.commerceservice.cart.dto.CatalogClient.class, OrderCatalogClient.class})
+    @org.springframework.context.annotation.Import(org.springframework.cloud.openfeign.FeignAutoConfiguration.class)
+    static class CatalogClients {
+        @org.springframework.context.annotation.Bean
+        tools.jackson.databind.ObjectMapper mapper() { return JsonMapper.builder().build(); }
+        @org.springframework.context.annotation.Bean
+        org.springframework.cloud.client.loadbalancer.LoadBalancerClient loadBalancer() {
+            return org.mockito.Mockito.mock(org.springframework.cloud.client.loadbalancer.LoadBalancerClient.class);
+        }
+        @org.springframework.context.annotation.Bean
+        org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory loadBalancerFactory() {
+            return org.mockito.Mockito.mock(org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory.class);
+        }
     }
 
     private <T> T feign(Class<T> type) {

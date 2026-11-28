@@ -121,9 +121,10 @@ client="$(kc get clients -r nexus -q clientId=user-service --fields id --format 
 if [ -z "$client" ]; then
   client="$(kc create clients -r nexus -s clientId=user-service -s enabled=true -s publicClient=false \
     -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s implicitFlowEnabled=false \
-    -s directAccessGrantsEnabled=false -s clientAuthenticatorType=client-secret -i)"
+    -s directAccessGrantsEnabled=true -s clientAuthenticatorType=client-secret -i)"
 fi
 kc update "clients/$client" -r nexus -s "secret=$KEYCLOAK_USER_SERVICE_CLIENT_SECRET" -n
+kc update "clients/$client" -r nexus -s directAccessGrantsEnabled=true
 kc add-roles -r nexus --uusername service-account-user-service --cclientid realm-management \
   --rolename manage-users --rolename view-users --rolename query-users --rolename view-realm \
   --rolename query-clients --rolename view-clients
@@ -172,4 +173,30 @@ if [ -n "${AUCTION_RATING_CLIENT_SECRET:-}" ]; then
   echo "Seeded client nexus-auction-service ($client)"
 else
   echo "Skipped client nexus-auction-service: AUCTION_RATING_CLIENT_SECRET is empty"
+fi
+
+if [ -n "${CATALOG_RATING_CLIENT_SECRET:-}" ]; then
+  client="$(kc get clients -r nexus -q clientId=nexus-catalog-service --fields id --format csv --noquotes)"
+  if [ -z "$client" ]; then
+    client="$(kc create clients -r nexus -f /opt/nexus/catalog-rating-client.json -i)"
+  else
+    kc update "clients/$client" -r nexus -f /opt/nexus/catalog-rating-client.json -n
+  fi
+  kc update "clients/$client" -r nexus -s "secret=$CATALOG_RATING_CLIENT_SECRET" -n
+  echo "Seeded client nexus-catalog-service ($client)"
+else
+  echo "Skipped client nexus-catalog-service: CATALOG_RATING_CLIENT_SECRET is empty"
+fi
+
+if [ -n "${ORDER_CATALOG_COST_CLIENT_SECRET:-}" ]; then
+  client="$(kc get clients -r nexus -q clientId=nexus-commerce-service --fields id --format csv --noquotes)"
+  if [ -z "$client" ]; then
+    client="$(kc create clients -r nexus -f /opt/nexus/commerce-cost-client.json -i)"
+  else
+    kc update "clients/$client" -r nexus -f /opt/nexus/commerce-cost-client.json -n
+  fi
+  kc update "clients/$client" -r nexus -s "secret=$ORDER_CATALOG_COST_CLIENT_SECRET" -n
+  echo "Seeded client nexus-commerce-service ($client)"
+else
+  echo "Skipped client nexus-commerce-service: ORDER_CATALOG_COST_CLIENT_SECRET is empty"
 fi

@@ -29,6 +29,9 @@ accepts any one listed realm role and does not invent an SRS privilege. The owni
 service repeats the role check and enforces seller ownership. Callback requests
 are public to JWT authentication but require the provider signature downstream.
 
+#261 adds ADMIN-only GET collection policies for payout and seller-bank-account
+lists. They read the #257 projections without creating payouts or recomputing fees.
+
 Guest cart #112 adds `POST /api/v1/carts/guest` as public. The four existing
 cart read/item policies have `allow-guest: true`: anonymous requests pass to
 commerce-service, which checks `ALLOW_GUEST_CART`, the signed `X-Guest-Token`,
@@ -76,11 +79,14 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/vouchers/{id}/claim` | POST | VOUCHER.CLAIM | #256 — Promotions and vouchers |
 | `/api/v1/auth/register` | POST | Public | #74 — User registration with a default role             |
 | `/api/v1/auth/verification-email` | POST | Public | #210 / #262 — Resend the email verification link (one per address per minute, same answer for unknown addresses) |
+| `/api/v1/auth/password-reset` | POST | Public | Forgot password: email a one-time reset link (one per account per minute, same answer for unknown addresses) |
+| `/api/v1/auth/password-reset/confirm` | POST | Public | Forgot password: set a new password with the emailed link, then sign out every session |
 | `/api/v1/auth/session` | POST | Public | #252 — HttpOnly refresh cookie: sign-in exchange |
 | `/api/v1/auth/refresh` | POST | Public | #252 — HttpOnly refresh cookie: renew the access token |
 | `/api/v1/auth/logout` | POST | Public | #252 — HttpOnly refresh cookie: sign out |
 | `/api/v1/products` | GET | Public | #99 / #220 — Database search, listing type, price ceiling and stable sorting before pagination |
 | `/api/v1/products/search` | GET | Public | #215 — Full-text product search |
+| `/api/v1/products/discovery` | GET | Public | Home page best sellers and new arrivals |
 | `/api/v1/categories` | GET | Public | #215 — Flat category list |
 | `/api/v1/products/{id}` | GET | Public | #83 — Product create, update and read                   |
 | `/api/v1/categories/{id}` | GET | Public | #80 — Category create, update and read                  |
@@ -91,6 +97,11 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/users/me` | PUT | PROFILE.UPDATE | #75 — Own profile: read and update                      |
 | `/api/v1/users/me/phone/verification` | POST | PROFILE.UPDATE | #210 / #263 — Send a phone verification code |
 | `/api/v1/users/me/phone/verification/confirm` | POST | PROFILE.UPDATE | #210 / #263 — Confirm the phone verification code |
+| `/api/v1/users/me/avatar` | POST | PROFILE.UPDATE | Own avatar: multipart `file`, JPEG/PNG/WebP up to 2 MB, stored in Supabase |
+| `/api/v1/users/me/avatar` | DELETE | PROFILE.UPDATE | Own avatar: clear the photo and remove the stored object |
+| `/api/v1/users/me/password` | POST | PROFILE.UPDATE | Own password: check the current one, set a new one, sign out the other sessions |
+| `/api/v1/users/me/reputation` | GET | REPUTATION.VIEW | rating-service — own reputation with rating average and penalty count |
+| `/api/v1/users/me/penalties` | GET | REPUTATION.VIEW | rating-service — own reputation changes that lowered the score |
 | `/api/v1/users/me/addresses` | GET | PROFILE.VIEW | #210 / #265 — Own address book |
 | `/api/v1/users/me/addresses` | POST | PROFILE.UPDATE | #210 / #265 — Own address book |
 | `/api/v1/users/me/addresses/{id}` | PUT | PROFILE.UPDATE | #210 / #265 — Own address book |
@@ -116,14 +127,33 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/sellers/applications/{userId}/approve` | POST | Roles: ADMIN | #264 — Grants SELLER in Keycloak; a new token carries it |
 | `/api/v1/sellers/applications/{userId}/reject` | POST | Roles: ADMIN | #264 — Reason is required and shown to the applicant |
 | `/api/v1/payments/seller-bank-accounts` | POST | Roles: SELLER | #257 — Seller identity comes from the authenticated user |
+| `/api/v1/payments/seller-bank-accounts` | GET | Roles: ADMIN | #261 — Masked bank-account review list, oldest active UNVERIFIED first |
 | `/api/v1/payments/seller-bank-accounts/me` | GET | Roles: SELLER | #257 — Own accounts, masked to last four digits |
 | `/api/v1/payments/seller-bank-accounts/{id}` | PUT | Roles: SELLER | #257 — Owning seller only; another seller receives 404 |
 | `/api/v1/payments/seller-bank-accounts/{id}/default` | POST | Roles: SELLER | #257 — Owning seller only; one active default |
 | `/api/v1/payments/seller-bank-accounts/{id}/verify` | POST | Roles: ADMIN | #257 — Verification or rejection with reason |
 | `/api/v1/payments/payouts/me` | GET | Roles: SELLER | #257 — Own automatic payouts |
+| `/api/v1/payments/payouts` | GET | Roles: ADMIN | #261 — Filtered automatic payout list, newest first |
 | `/api/v1/payments/payouts/{id}` | GET | Roles: SELLER, ADMIN | #257 — Owning seller or ADMIN; includes history |
 | `/api/v1/payments/payouts/{id}/retry` | POST | Roles: ADMIN | #257 — FAILED/RETURNED only; required Idempotency-Key |
 | `/api/v1/payments/payouts/callbacks/{provider}` | POST | Public | #257 — Signed provider callback; signature checked by payment-service |
+| `/api/v1/payments/manual-payouts/capabilities` | GET | Roles: ADMIN, SUPPORT_STAFF | #272 — Role-scoped rollout state and executor capabilities |
+| `/api/v1/payments/manual-payouts` | GET | Roles: ADMIN, SUPPORT_STAFF | #272 — MANUAL queue including receipt/dispute review filters |
+| `/api/v1/payments/manual-payouts/{payoutId}` | GET | Roles: ADMIN, SUPPORT_STAFF | #272 — Masked detail and authoritative allowed actions |
+| `/api/v1/payments/manual-payouts/{payoutId}/readiness-check` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Explicit eligibility recheck; no attempt or transfer |
+| `/api/v1/payments/manual-payouts/{payoutId}/claims` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Exclusive claim; own-seller execution denied downstream |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/qr-issuances` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Owning executor commits one frozen instruction |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/qr` | GET | Roles: ADMIN, SUPPORT_STAFF | #272 — Private PNG for owning executor only; no business writes |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/release` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Unissued owner release or explicit Admin intervention |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/evidence` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Private file upload, ownership and matching IDs checked downstream |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/evidence/{evidenceId}` | GET | Roles: ADMIN, SUPPORT_STAFF | #272 — Private bytes for owning executor or Admin reconciliation |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/confirmation` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Staff transfer attestation; never bank verification |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/problems` | POST | Roles: ADMIN, SUPPORT_STAFF | #272 — Report uncertainty or post-success exception on own attempt |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/resolution` | POST | Roles: ADMIN | #272 — Financial reconciliation/correction with explicit reason and proof |
+| `/api/v1/payments/manual-payouts/{payoutId}/attempts/{attemptId}/receipt-disputes/{disputeId}/reviews` | POST | Roles: ADMIN | #272 — Nonfinancial review; cannot confirm receipt as seller |
+| `/api/v1/payments/manual-payouts/{payoutId}/retries` | POST | Roles: ADMIN | #272 — Explicit retry after reconciliation under the same payout |
+| `/api/v1/payments/payouts/{payoutId}/manual-attempts/{attemptId}/receipt-confirmations` | POST | Roles: SELLER | #272 — Owning seller acknowledges receipt; no financial posting |
+| `/api/v1/payments/payouts/{payoutId}/manual-attempts/{attemptId}/receipt-disputes` | POST | Roles: SELLER | #272 — Owning seller reports a receipt dispute; no payment or requeue |
 | `/api/v1/products` | POST | PRODUCT.CREATE | #83 — Product create, update and read                   |
 | `/api/v1/products/mine` | GET | PRODUCT.LIST | #99 — Product lists                                     |
 | `/api/v1/products/mine/{id}` | GET | PRODUCT.LIST | Back-office demo (issue TBD) — SELLER reads own nondeleted product, including DRAFT/INACTIVE; another seller receives 404 downstream |
@@ -146,6 +176,11 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/carts/me/items/{id}` | DELETE | CART.REMOVE_ITEM | #111 — Cart: update and remove item                     |
 | `/api/v1/notifications` | GET | NOTIFICATION.VIEW | #108 — Notification list and unread count |
 | `/api/v1/notifications/unread-count` | GET | NOTIFICATION.VIEW | #108 — Notification list and unread count |
+| `/api/v1/notifications/preferences` | GET | NOTIFICATION.VIEW | Notification settings — current subject only; mandatory transactional channels cannot be disabled |
+| `/api/v1/notifications/preferences` | PUT | NOTIFICATION.MANAGE_PREFERENCE | Notification settings — update own optional channels |
+| `/api/v1/notifications/stream` | GET | NOTIFICATION.VIEW | Authenticated SSE inbox revision; current subject only |
+| `/api/v1/notifications/deliveries` | GET | Roles: ADMIN, SUPPORT_STAFF | Delivery administration, read-only; downstream also requires NOTIFICATION.VIEW |
+| `/api/v1/notifications/deliveries/{id}` | GET | Roles: ADMIN, SUPPORT_STAFF | Delivery attempts for administration, read-only; downstream also requires NOTIFICATION.VIEW |
 | `/api/v1/notifications/{id}/read` | PATCH | NOTIFICATION.VIEW | #109 — Mark own notification as read |
 | `/api/v1/notifications/read-all` | PATCH | NOTIFICATION.VIEW | #109 — Mark all own notifications as read |
 | `/api/v1/system/health` | GET | SYSTEM.HEALTH.VIEW | #193 — Service and broker health; ADMIN and SUPPORT_STAFF |
@@ -155,9 +190,12 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/orders/{id}/shipping-confirmation` | POST | CHECKOUT.START | #172 — BUYER winner only; PENDING auction order and linked hold; same-address replay |
 | `/api/v1/payments` | POST | CHECKOUT.START | #121 — Buyer reads own order group's immutable payment session |
 | `/api/v1/orders/{id}/history` | GET | ORDER.VIEW | #116 — Order state machine and status history |
+| `/api/v1/orders/dead-letters/replay` | POST | Roles: ADMIN | Commerce DLT replay — lists `nexus.commerce.dlq` or republishes named events to their original topic with the original key; actor logged |
 | `/api/v1/orders` | GET | ORDER.LIST | #117 — Order read endpoints; the caller's own orders only |
 | `/api/v1/orders/manage` | GET | ORDER.LIST | #190 — All orders; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/orders/sales` | GET | ORDER.LIST | #190 — Seller orders; service additionally requires SELLER and JWT seller ownership |
+| `/api/v1/orders/manage/summary` | GET | ORDER.LIST | Backoffice dashboard — order counts and daily revenue for every seller; service additionally requires ADMIN or SUPPORT_STAFF |
+| `/api/v1/orders/sales/summary` | GET | ORDER.LIST | Seller dashboard — the caller's own order counts, daily revenue and snapshotted cost/gross profit with coverage counts; service additionally requires SELLER |
 | `/api/v1/orders/groups/{id}` | GET | ORDER.VIEW | #138 — The complete order group; service requires its buyer owner or ADMIN |
 | `/api/v1/orders/{id}` | GET | ORDER.VIEW | #117 — Order read endpoints; the owner or ADMIN |
 | `/api/v1/orders/{id}/invoice` | GET | ORDER.VIEW | #204 — Completed-order HTML receipt; the buyer owner only |
@@ -174,8 +212,11 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/refunds` | POST | ORDER.REFUND | #247 — payment-service; funded amount and idempotency enforced downstream |
 | `/api/v1/refunds` | GET | ORDER.REFUND | #247 — payment-service; order visibility enforced downstream |
 | `/api/v1/refunds/{id}/complete` | POST | ORDER.REFUND | #247 — payment-service; manual transfer confirmation enforced downstream |
+| `/api/v1/refunds/{id}/evidence` | POST | ORDER.REFUND | Refund evidence — private transfer proof with bank reference; at most 3 files while REQUESTED |
+| `/api/v1/refunds/{id}/evidence/{evidenceId}` | GET | ORDER.REFUND | Refund evidence — private bytes of one stored proof |
 | `/api/v1/shipping/quotes` | POST | SHIPPING.QUOTE | #201 — shipment-service |
 | `/api/v1/carriers` | GET | SHIPPING.QUOTE | #201 — shipment-service; SHP-11 |
+| `/api/v1/carriers/performance` | GET | SHIPPING.VIEW_SHIPMENT | Carrier performance — shipment-service; ADMIN or SUPPORT_STAFF downstream; success rate and average delivery time per carrier for shipments created in [from, to) |
 | `/api/v1/shipments` | POST | SHIPPING.CREATE_SHIPMENT | #202 — shipment-service; manual creation additionally requires ADMIN or SUPPORT_STAFF downstream |
 | `/api/v1/shipments` | GET | SHIPPING.VIEW_SHIPMENT | #202 — shipment-service; own-order visibility enforced downstream |
 | `/api/v1/shipments/{id}` | GET | SHIPPING.VIEW_SHIPMENT | #202 — shipment-service; own-order visibility enforced downstream |
@@ -190,10 +231,21 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/reputations/{userId}` | GET | REPUTATION.VIEW | #213 — rating-service |
 | `/api/v1/reputations/{userId}/adjustments` | POST | USER.REPUTATION.ADJUST | #213 — rating-service; reason and score bounds checked downstream |
 | `/api/v1/reputations/{userId}/history` | GET | USER.REPUTATION.VIEW | #213 — rating-service |
+| `/api/v1/reputations/{userId}/restrictions` | GET | REPUTATION.VIEW | Own restrictions, or ADMIN/SUPPORT_STAFF with USER.REPUTATION.VIEW downstream |
+| `/api/v1/reputations/{userId}/restrictions` | POST | USER.REPUTATION.ADJUST | ADMIN downstream; temporary BID/SELL restriction with required reason |
+| `/api/v1/reputations/{userId}/restrictions/{id}` | DELETE | USER.REPUTATION.ADJUST | ADMIN downstream; revocation retains audit and requires reason |
+| `/api/v1/ratings/{id}/disputes` | POST | REPUTATION.RATE | Rated subject only; caller cannot dispute another user's rating |
+| `/api/v1/ratings/disputes` | GET | USER.REPUTATION.VIEW | ADMIN or SUPPORT_STAFF downstream; paginated dispute queue |
+| `/api/v1/ratings/disputes/{id}` | PATCH | USER.REPUTATION.ADJUST | ADMIN downstream; approve/hide/recalculate or reject, with audit reason |
 | `/api/v1/auctions` | POST | AUCTION.CREATE | #140 — Create as SELLER; `sellerId` comes from the JWT subject |
-| `/api/v1/auctions/{id}/bids` | POST | AUCTION.BID | #146/#147 — Place a bid as BUYER; the bidder cannot be the auction seller. Required UUID `Idempotency-Key`; replay requires the original bidder, auction and numeric amount; a different amount returns 409 |
+| `/api/v1/auctions/{id}/bids` | POST | AUCTION.BID | #253 — Accept a QUEUED bid with 202 as BUYER; the bidder cannot be the auction seller. Required UUID `Idempotency-Key`; replay requires the original bidder, auction and numeric amount; a different amount returns 409 |
 | `/api/v1/auctions/{id}/schedule` | POST | AUCTION.UPDATE | #144 — Owner with SELLER role publishes a CREATED auction |
 | `/api/v1/auctions/mine` | GET | AUCTION.LIST | #198 |
+| `/api/v1/auctions/{id}/second-chance-offers` | GET | AUCTION.LIST | #208 — SELLER owner; read-only candidate/history |
+| `/api/v1/auctions/{id}/second-chance-offers` | POST | AUCTION.UPDATE | #208 — SELLER owner; one open offer, server chooses bidder/amount |
+| `/api/v1/auctions/offers/me` | GET | AUCTION.VIEW_BID_HISTORY | #208 — BUYER own offers only |
+| `/api/v1/auctions/offers/{offerId}/accept` | POST | AUCTION.BID | #208 — offered BUYER only, unexpired and stock confirmed |
+| `/api/v1/auctions/offers/{offerId}/decline` | POST | AUCTION.BID | #208 — offered BUYER only, unexpired; no penalty |
 | `/api/v1/auctions/manage` | GET | AUCTION.LIST | #260 — Back-office list of every status and visibility; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/auctions/manage/{id}` | GET | AUCTION.VIEW | #260 — Back-office read of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/auctions/manage/{id}/state` | GET | AUCTION.VIEW | #260 — Uncached live state of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
@@ -204,6 +256,8 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/auctions/{id}/admin-cancel` | POST | AUCTION.ADMIN_CANCEL | #197 — ADMIN; CREATED/SCHEDULED/ACTIVE/ENDED/WON only |
 | `/api/v1/auctions` | GET | Public | #143 — PUBLIC, non-deleted auctions; status defaults to ACTIVE, endAt ascending |
 | `/api/v1/auctions/{id}` | GET | Public | #143 — PUBLIC, non-deleted auction; hidden and missing rows return 404 |
+| `/api/v1/auctions/{id}/stream` | GET | Public | #253/#267 — SSE snapshots, heartbeat, bounded connections |
+| `/api/v1/auctions/{id}/bids/{bidId}` | GET | AUCTION.BID | #253 — BUYER owner only; another bidder or auction returns 404 |
 | `/api/v1/auctions/{id}/state` | GET | Public | #168 — One-second data cache and fresh server time. Public, non-deleted auction only |
 | `/api/v1/auctions/{id}/bids` | GET | Public | #168 — Paginated bids with masked names. Public, non-deleted auction only |
 | `/api/v1/inventory` | GET | Public | #132 — inventory-service; `skuIds` query, at most 100; returns `skuId` and `available` only |
@@ -233,6 +287,9 @@ above: any valid token passes the gateway and the owning service checks the role
 | POST | `/api/v1/inventory/reservations/{id}/confirm` | not routed | Service requires ADMIN; the OrderPaid consumer calls the service method in-process | #136 — Confirm and release a reservation |
 | POST | `/api/v1/inventory/reservations/{id}/release` | not routed | Service requires ADMIN; the OrderCancelled consumer calls the service method in-process | #136 — Confirm and release a reservation |
 | GET | `/api/v1/inventory/reservations` | token only | Service requires ADMIN or SUPPORT_STAFF | #200 — Inventory support reads and stock adjustment |
+| GET | `/api/v1/inventory/reservations/fulfillment` | token only | Service requires ADMIN, or SELLER owning every SKU of the order | Pick and pack — fulfilment steps of one seller order |
+| POST | `/api/v1/inventory/reservations/{id}/pick` | token only | Service requires ADMIN, or SELLER owning the SKU; CONFIRMED only; writes one PICK ledger row | Pick and pack |
+| POST | `/api/v1/inventory/reservations/{id}/ship` | token only | Service requires ADMIN, or SELLER owning the SKU; after pick; writes one SHIP ledger row | Pick and pack |
 | GET | `/api/v1/inventory/balances` | token only | Service requires ADMIN, or SELLER with `skuId` of a SKU whose product catalog-service shows with the caller as `sellerId` | #200 — Inventory support reads and stock adjustment |
 | POST | `/api/v1/inventory/adjustments` | token only | Service requires ADMIN; writes one ADJUSTMENT ledger row with the reason | #200 — Inventory support reads and stock adjustment |
 | GET | `/api/v1/inventory/movements` | token only | Service requires ADMIN or SUPPORT_STAFF | #200 — Inventory support reads and stock adjustment |
@@ -329,6 +386,17 @@ authorization. The unmerged #124 draft does not override #245's protected bounda
 including for authenticated callers. #238's merged auth cutover is retained: legacy login/JWKS policies are absent;
 Keycloak endpoints are accessed directly and are not gateway proxy routes.
 
+Commerce reads SKU metadata and private costs together from Catalog when creating
+standard or auction orders. This endpoint remains outside gateway routing and public policies:
+
+| Method | Direct service path | Access | Success | Errors |
+| --- | --- | --- | --- | --- |
+| GET | `/internal/v1/catalog/skus/{id}` | `CATALOG.COST.READ`, `service_account=true`, `azp=nexus-commerce-service` | 200 | 400, 401, 403, 404 |
+
+The Commerce machine token is provisioned by `commerce-cost-client.json` and the
+existing Keycloak seed command. Buyer and seller user tokens cannot read private
+costs, and public SKU/order responses do not include the cost snapshot.
+
 The gateway retains the merged #236/#237 realm, issuer/JWKS, flat claims and
 matching downstream trust configuration. #238's removal of legacy login/JWKS
 public policies is preserved. Payment initiation #121 is implemented on develop;
@@ -340,8 +408,8 @@ require their owning implementations.
 - Exactly thirteen method/path pairs are public. No public `/**`, method-less rule,
   or implicit public HEAD/OPTIONS, Swagger or Actuator exception. TRACE is rejected
   earlier by Spring Security's HTTP firewall with 400, never forwarded.
-- `{id}` is a UUID. UUID-constrained matchers keep `/products/mine`,
-  `/products/search`, `/products/discovery`, and future literal paths from
+- `{id}` is a UUID. UUID-constrained matchers keep `/products/mine`
+  and future literal paths from
   inheriting public product-detail access. Category `tree` has its own public row.
 - Category updates use PATCH in the current controller; the external endpoint
   catalogue says PUT. A later contract change must update both files.
@@ -490,7 +558,9 @@ These older drafts add no public method/path pairs to the active table above.
 | POST | `/api/v1/payments` | BUYER | CHECKOUT.START | CHECKOUT.START | Own PENDING group/session before dueAt; repeated call returns the same instructions | #120, #121 |
 | POST | `/api/v1/refunds` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Cancelled, paid order; one refund per order; same Idempotency-Key and body returns the stored refund | #247 |
 | GET | `/api/v1/refunds` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Refund of one order by orderId | #247 |
-| POST | `/api/v1/refunds/{id}/complete` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Records one manual REFUND transaction; repeating returns the completed refund | #247 |
+| POST | `/api/v1/refunds/{id}/complete` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Needs at least one evidence file; records one manual REFUND transaction; repeating returns the completed refund | #247 |
+| POST | `/api/v1/refunds/{id}/evidence` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | JPEG, PNG or PDF up to 10 MiB with a bank reference; same file again returns the stored refund; at most 3 files; closed after completion | Refund evidence |
+| GET | `/api/v1/refunds/{id}/evidence/{evidenceId}` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Private evidence bytes, no-store | Refund evidence |
 | GET | `/api/v1/notifications` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Own notifications only, including for ADMIN | #108 |
 | GET | `/api/v1/notifications/unread-count` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Count own unread notifications only | #108 |
 | PATCH | `/api/v1/notifications/{id}/read` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Own notification only; other caller returns 403 | #109 |
@@ -710,11 +780,16 @@ A path with several roles in `x-required-roles` accepts any one of them.
 | POST | `/api/v1/inventory/reservations/{id}/confirm` | system | not routed | none (service-to-service) | Called by the event consumers of #160 and #161; conditional on status HELD | #136 |
 | POST | `/api/v1/inventory/reservations/{id}/release` | system | not routed | none (service-to-service) | Called by the event consumers of #160 and #161; conditional on status HELD | #136 |
 | GET | `/api/v1/inventory/reservations` | ADMIN, SUPPORT_STAFF | token only | none (role-only) | Service requires ADMIN or SUPPORT_STAFF | #200 |
+| GET | `/api/v1/inventory/reservations/fulfillment` | ADMIN, SELLER | token only | none (role-only) | Seller sees only orders whose SKUs they own | Pick and pack |
+| POST | `/api/v1/inventory/reservations/{id}/pick` | ADMIN, SELLER | token only | none (role-only) | Conditional on CONFIRMED and not picked; repeating returns the reservation | Pick and pack |
+| POST | `/api/v1/inventory/reservations/{id}/ship` | ADMIN, SELLER | token only | none (role-only) | Conditional on picked and not shipped; repeating returns the reservation | Pick and pack |
 | GET | `/api/v1/inventory/balances` | ADMIN, SELLER | token only | none (role-only) | Service requires ADMIN, or SELLER for their own SKUs | #200 |
 | POST | `/api/v1/inventory/adjustments` | ADMIN | token only | none (role-only) | Service requires ADMIN; writes one ledger row | #200 |
 | GET | `/api/v1/inventory/movements` | ADMIN, SUPPORT_STAFF | token only | none (role-only) | Service requires ADMIN or SUPPORT_STAFF | #200 |
 | POST | `/api/v1/warehouses` | ADMIN | token only | none (role-only) | Service requires ADMIN | #199 |
 | GET | `/api/v1/warehouses` | ADMIN, SUPPORT_STAFF | token only | none (role-only) | Service requires ADMIN or SUPPORT_STAFF | #199 |
+| GET | `/api/v1/warehouses/me` | SELLER | token only | none (role-only) | Service requires SELLER; 404 until the seller's warehouse exists | one warehouse per seller |
+| PUT | `/api/v1/warehouses/me` | SELLER | token only | none (role-only) | Service requires SELLER; creates the warehouse on first save | one warehouse per seller |
 | GET | `/api/v1/warehouses/{id}` | ADMIN, SUPPORT_STAFF | token only | none (role-only) | Service requires ADMIN or SUPPORT_STAFF | #199 |
 | PUT | `/api/v1/warehouses/{id}` | ADMIN | token only | none (role-only) | Service requires ADMIN | #199 |
 
@@ -769,7 +844,10 @@ A path with several roles in `x-required-roles` accepts any one of them.
   and #198 are in Sprint 2. AUC-09, AUC-11 and AUC-12 have no issue and are left out.
   `GET /internal/v1/inventory/reservations` (#209, Sprint 3) is not in this draft.
 - **Movement types:** `movementType` and the `type` filter use the eight
-  `inventory_movement_type` values plus `INTAKE` and `COMMIT`, which V6 adds (#131).
+  `inventory_movement_type` values plus `INTAKE` and `COMMIT`, which V6 adds (#131),
+  and `PICK` and `SHIP`, which V13 adds for pick and pack, and `TRANSFER`, which V14
+  adds: when a seller warehouse receives stock, available stock of the SKU left in
+  platform warehouses moves there as a -q / +q pair.
   #200 writes `ADJUSTMENT`. The schema document still names an `ADJUST` value that no
   issue writes.
   As delivered, the `type` filter and `movementType` use only the six values the
@@ -808,3 +886,17 @@ The runnable FE guide is in [inventory-service.yaml](inventory-service.yaml), un
 
 Prism does not check JWT signatures, roles, privileges or ownership, so none of this
 proves runtime authorization. The FE confirmation is recorded on #124, not here.
+
+### Queued bidding and SSE (#253 / #267)
+
+| Method | Path | Access | Gateway privilege | Service rule |
+| --- | --- | --- | --- | --- |
+| POST | `/api/v1/auctions/{id}/bids` | BUYER | AUCTION.BID | UUID Idempotency-Key; ACTIVE/time window, not seller; 202 QUEUED receipt |
+| GET | `/api/v1/auctions/{id}/bids/{bidId}` | BUYER | AUCTION.BID | JWT subject owns the bid; other users receive AUCTION_BID_NOT_FOUND (404) |
+| GET | `/api/v1/auctions/{id}/stream` | Public | none | PUBLIC, not deleted; unknown/restricted 404; capacity AUCTION_STREAM_BUSY 503 before opening |
+
+The dedicated stream route has priority -2, response-timeout=-1 and X-Accel-Buffering=no. It does not apply the short-request per-IP quota to long-lived connections; auction-service enforces a configurable per-instance concurrent connection cap. The existing state/history polling quota remains unchanged.
+
+For nginx / #163, forward this path with HTTP/1.1, clear Connection, set `proxy_buffering off`, `proxy_cache off` and `proxy_read_timeout 35m`. Preserve heartbeat chunks and `X-Accel-Buffering: no`; do not add a compression/buffering filter that waits for response completion. Keep GET/state available as the two-second fallback.
+
+Private bid-result polling uses the existing auction-read quota (600 requests per IP per minute by default), separately from the general 100-request POST quota. Authentication and bidder ownership remain enforced. This prevents result polling for an accepted burst from consuming the same quota as new bid submissions.

@@ -74,6 +74,36 @@ class SkuPublicReadTest {
     void close() { context.close(); }
 
     @Test
+    void privateCostsRequireCommerceMachineIdentityAndAuthority() throws Exception {
+        var decoder = context.getBean(org.springframework.security.oauth2.jwt.JwtDecoder.class);
+        for (String token : List.of("buyer", "seller", "other-machine", "no-privilege", "commerce")) {
+            var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue(token).header("alg", "RS256")
+                    .subject(UUID.randomUUID().toString()).issuedAt(java.time.Instant.now())
+                    .expiresAt(java.time.Instant.now().plusSeconds(300))
+                    .claim("roles", List.of(token.equals("seller") ? "SELLER" : "BUYER"))
+                    .claim("service_account", List.of("commerce", "other-machine", "no-privilege").contains(token))
+                    .claim("azp", token.equals("other-machine") ? "nexus-catalog-service" : "nexus-commerce-service")
+                    .claim("privileges", List.of(token.equals("no-privilege") ? "ORDER.CREATE" : "CATALOG.COST.READ")).build();
+            when(decoder.decode(token)).thenReturn(jwt);
+        }
+        String path = "/internal/v1/catalog/skus/" + sku.getId();
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for (String token : List.of("buyer", "seller", "other-machine", "no-privilege"))
+            mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        product.setSellerId(UUID.randomUUID()); sku.setCostPrice(new BigDecimal("90000"));
+        mvc.perform(get(path).header("Authorization", "Bearer commerce")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.costPrice").value(90000))
+                .andExpect(jsonPath("$.data.price").value(150000))
+                .andExpect(jsonPath("$.data.shippingParcel.weightGrams").value(1200));
+        mvc.perform(get("/api/v1/skus/" + sku.getId())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.costPrice").doesNotExist());
+        mvc.perform(get("/internal/v1/catalog/skus/invalid").header("Authorization", "Bearer commerce"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/internal/v1/catalog/skus/" + UUID.randomUUID()).header("Authorization", "Bearer commerce"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void anonymousReadsReturnSkuData() throws Exception {
         mvc.perform(get("/api/v1/products/{id}/skus", product.getId()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
@@ -144,6 +174,7 @@ class SkuPublicReadTest {
     @EnableWebSecurity
     @Import(SecurityAutoConfiguration.class)
     static class TestConfig {
+        @Bean @Primary org.springframework.security.oauth2.jwt.JwtDecoder decoder() { return mock(org.springframework.security.oauth2.jwt.JwtDecoder.class); }
         @Bean ProductRepository products() { return mock(ProductRepository.class); }
         @Bean SkuRepository skus() { return mock(SkuRepository.class); }
         @Bean SkuService service(SkuRepository skus, ProductRepository products) {

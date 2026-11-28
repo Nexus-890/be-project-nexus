@@ -11,6 +11,21 @@ import java.util.UUID;
 
 public enum NotificationTemplate {
 
+    BID_OUTBID("BidOutbid", "Your bid was exceeded", "Your bid for auction %s was exceeded. Current price: %s %s.",
+            new String[]{"outbidUserId"}, "auctionId", "amount", "currency"),
+    AUCTION_WON("AuctionWon", "You won the auction", "You won auction %s for %s %s. Pay before %s.",
+            new String[]{"winnerId"}, "auctionId", "finalPrice", "currency", "paymentDueAt"),
+
+    SECOND_CHANCE_OFFER("SecondChanceOfferReady", "Second chance offer",
+            "You have a second chance offer for auction %s at %s %s. Respond before %s.",
+            new String[]{"bidderId"}, "auctionId", "amount", "currency", "expiresAt"),
+    SECOND_CHANCE_ACCEPTED("SecondChanceAccepted", "Offer accepted",
+            "Your second chance offer %s for auction %s was accepted.", new String[]{"sellerId"}, "offerId", "auctionId"),
+    SECOND_CHANCE_DECLINED("SecondChanceDeclined", "Offer declined",
+            "Your second chance offer %s for auction %s was declined.", new String[]{"sellerId"}, "offerId", "auctionId"),
+    SECOND_CHANCE_EXPIRED("SecondChanceExpired", "Offer expired",
+            "Your second chance offer %s for auction %s expired.", new String[]{"sellerId"}, "offerId", "auctionId"),
+
     ORDER_CREATED("OrderCreated", "Order placed", "Your order %s was placed",
             new String[]{"buyerId"}, "orderNumber"),
     ORDER_COMPLETED("OrderCompleted", "Order receipt", "Your order %s is complete. Your receipt is ready.",
@@ -35,8 +50,8 @@ public enum NotificationTemplate {
             new String[]{"buyerId"}, "orderId", "amount", "currency"),
     AUCTION_CANCELLED("AuctionCancelled", "Auction cancelled", "Auction %s was cancelled. Reason: %s",
             new String[]{"bidderIds", "sellerId"}, "auctionId", "reason"),
-    AUCTION_PAYMENT_TIMEOUT("AuctionPaymentTimeout", "Auction payment deadline passed",
-            "The payment deadline for auction %s has passed. Order: %s.",
+    AUCTION_PAYMENT_TIMEOUT("AuctionPaymentTimeout", "Auction order closed without payment",
+            "The winner's order for auction %s was closed without payment. The seller can now offer it to the next bidder. Order: %s.",
             new String[]{"winnerId", "sellerId"}, "auctionId", "orderId"),
     SELLER_APPLICATION_APPROVED("SellerApplicationApproved", "Seller application approved",
             "Your seller application for %s was approved. Sign in again to open your seller tools.",
@@ -92,6 +107,9 @@ public enum NotificationTemplate {
         }
         Object[] values = contentFields.stream().map(field -> requiredText(payload, field)).toArray();
         String content = contentFormat.formatted(values);
+        if (this == BID_OUTBID || this == AUCTION_WON) content += " View auction: "
+                + frontendBaseUrl.replaceAll("/+$", "") + "/auctions/" + UUID.fromString(requiredText(payload, "auctionId"));
+        if (this == SECOND_CHANCE_OFFER) content += " View your offers: " + frontendBaseUrl.replaceAll("/+$", "") + "/my-bids";
         if (this == SHIPMENT_DELIVERED) {
             UUID orderId = UUID.fromString(requiredText(payload, "orderId"));
             content += " Rate your order: " + frontendBaseUrl.replaceAll("/+$", "") + "/order/" + orderId;

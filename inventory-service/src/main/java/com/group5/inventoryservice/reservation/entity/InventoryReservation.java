@@ -43,6 +43,17 @@ public class InventoryReservation extends AuditedEntity {
 
     private UUID auctionWinnerId;
 
+    @Column(name = "offer_id")
+    private UUID offerId;
+
+    public static InventoryReservation heldForOffer(UUID auctionId, UUID offerId, UUID bidderId, UUID skuId,
+                                                    UUID warehouseId, OffsetDateTime now, OffsetDateTime expiresAt) {
+        InventoryReservation row = heldForAuction(auctionId, skuId, warehouseId, now, expiresAt);
+        row.offerId = offerId;
+        row.auctionWinnerId = bidderId;
+        return row;
+    }
+
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
@@ -56,6 +67,12 @@ public class InventoryReservation extends AuditedEntity {
 
     @Column(name = "released_at")
     private OffsetDateTime releasedAt;
+
+    @Column(name = "picked_at")
+    private OffsetDateTime pickedAt;
+
+    @Column(name = "shipped_at")
+    private OffsetDateTime shippedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;

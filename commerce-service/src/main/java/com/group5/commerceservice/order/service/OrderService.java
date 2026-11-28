@@ -269,18 +269,22 @@ public class OrderService {
             item.setSkuCode(sku.getSkuCode());
             item.setImageUrl(firstImage(product));
             item.setQuantity(line.getQuantity());
+            item.setUnitCostPrice(sku.getCostPrice());
             item.setUnitPrice(money(codes.isEmpty() ? line.getUnitPrice() : sku.getPrice()));
             item.setTotalPrice(money(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()))));
             order.getItems().add(item);
         }
         // Báo giá tất cả shop trước khi giữ hàng: lỗi Shipping không tạo reservation.
+        Map<UUID, OrderShippingService.Pickup> pickups = new HashMap<>();
         for (Order order : sellers.values()) {
             BigDecimal subtotal = order.getItems().stream().map(OrderItem::getTotalPrice)
                     .reduce(new BigDecimal("0.00"), BigDecimal::add);
             order.setSubtotal(money(subtotal));
             OrderShippingService.Quote quote = pricingService.shippingQuote(request.shippingAddress(),
                     order.getItems().stream().map(item -> new OrderShippingService.Line(
-                            item.getSkuId(), item.getQuantity(), skus.get(item.getSkuId()))).toList());
+                            item.getSkuId(), item.getQuantity(), skus.get(item.getSkuId()))).toList(), request.carrier(),
+                    order.getSellerId());
+            if (quote.pickup() != null) pickups.put(order.getSellerId(), quote.pickup());
             order.setShippingFee(money(quote.fee()));
             order.getShippingInfo().put("parcel", Map.of("weightGrams", quote.parcel().weightGrams(),
                     "lengthCm", quote.parcel().lengthCm(), "widthCm", quote.parcel().widthCm(),
@@ -301,11 +305,11 @@ public class OrderService {
         InventoryClient.Reservation reservation = inventoryClient.reserve(savedGroup.getId(),
                 savedGroup.getOrders().stream().flatMap(order -> order.getItems().stream().map(item ->
                         new InventoryClient.Item(order.getId(), item.getSkuId(), item.getQuantity()))).toList());
+        provisionalStock.set(new StockToRelease(savedGroup.getId(),
+                savedGroup.getOrders().stream().map(Order::getId).toList()));
         OffsetDateTime reservedAt = OffsetDateTime.now(ZoneOffset.UTC);
         VoucherPricing.Result confirmedQuote = null;
         if (!codes.isEmpty()) {
-            provisionalStock.set(new StockToRelease(savedGroup.getId(),
-                    savedGroup.getOrders().stream().map(Order::getId).toList()));
             confirmedQuote = vouchers.reserveQuota(user.id(), voucherLines, codes, reservedAt);
             applyDiscounts(sellers, confirmedQuote);
             updateTotals(savedGroup);
@@ -314,7 +318,12 @@ public class OrderService {
         savedGroup.setDueAt(reservation.expiresAt());
         savedGroup.getOrders().forEach(order -> {
             order.setPaymentDueAt(reservation.expiresAt());
-            order.getShippingInfo().put("warehouseId", reservation.warehouseId().toString());
+            UUID warehouseId = reservation.warehouseFor(order.getId());
+            order.getShippingInfo().put("warehouseId", warehouseId.toString());
+            OrderShippingService.Pickup pickup = pickups.get(order.getSellerId());
+            if (pickup != null && pickup.warehouseId().equals(warehouseId)) {
+                order.getShippingInfo().put("pickupAddress", pickup.snapshot());
+            }
         });
         groupRepository.saveAndFlush(savedGroup);
         if (confirmedQuote != null) vouchers.persistReservations(user.id(), savedGroup.getOrders(), confirmedQuote, reservedAt);

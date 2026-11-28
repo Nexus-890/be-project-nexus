@@ -151,6 +151,7 @@ class SkuShippingParcelTest {
         request.setColor("Black");
         request.setSize("M");
         request.setPrice(new BigDecimal("150000.00"));
+        request.setCostPrice(new BigDecimal("90000.00"));
         return request;
     }
 }
