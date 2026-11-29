@@ -61,7 +61,7 @@ class AuctionSchedulerIntegrationTest {
         Instant deadline = Instant.now().plusSeconds(2).truncatedTo(ChronoUnit.MILLIS);
         UUID scheduled = seed("SCHEDULED", deadline, deadline.plusSeconds(3600), deadline.plusSeconds(3600), false);
         UUID active = seed("ACTIVE", deadline.minusSeconds(3600), deadline, deadline, false);
-        UUID created = seed("CREATED", deadline.minusSeconds(60), deadline, deadline, false);
+        UUID created = seed("CREATED", deadline.minusSeconds(60), deadline.plusSeconds(3600), deadline.plusSeconds(3600), false);
         UUID extended = seed("ACTIVE", deadline.minusSeconds(3600), deadline.plusSeconds(3600), deadline, false);
         UUID deleted = seed("SCHEDULED", deadline, deadline.plusSeconds(3600), deadline.plusSeconds(3600), true);
         UUID cancelled = seed("CANCELLED", deadline.minusSeconds(3600), deadline, deadline, false);
@@ -76,6 +76,22 @@ class AuctionSchedulerIntegrationTest {
         assertUnchanged(extended, "ACTIVE");
         assertUnchanged(deleted, "SCHEDULED");
         assertUnchanged(cancelled, "CANCELLED");
+    }
+
+    @Test
+    void unscheduledAuctionPastItsEndIsCancelledOnceBySystem() {
+        Instant end = Instant.now().minusSeconds(5);
+        UUID id = seed("CREATED", end.minusSeconds(3600), end, end, false);
+        UUID deleted = seed("CREATED", end.minusSeconds(3600), end, end, true);
+        first.getBean(AuctionScheduler.class).tick();
+        second.getBean(AuctionScheduler.class).tick();
+        await().atMost(Duration.ofSeconds(12)).untilAsserted(() ->
+                assertThat(status(id)).isEqualTo("CANCELLED"));
+        assertThat(jdbc.queryForMap("SELECT cancelled_by, cancelled_reason FROM auctions WHERE id = ?", id))
+                .containsEntry("cancelled_by", "SYSTEM").containsEntry("cancelled_reason", "NOT_SCHEDULED");
+        assertThat(jdbc.queryForList("SELECT event_type FROM outbox WHERE aggregate_id = ?",
+                String.class, id.toString())).containsExactly("AuctionCancelled");
+        assertUnchanged(deleted, "CREATED");
     }
 
     @Test

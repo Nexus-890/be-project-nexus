@@ -159,6 +159,13 @@ public interface AuctionRepository extends JpaRepository<Auction, UUID> {
 
     @Query(value = """
             SELECT id FROM auctions
+            WHERE status = 'CREATED' AND end_at <= :now AND deleted_at IS NULL
+            ORDER BY end_at, id LIMIT :limit FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<UUID> lockUnscheduledPastEnd(@Param("now") Instant now, @Param("limit") int limit);
+
+    @Query(value = """
+            SELECT id FROM auctions
             WHERE status = 'ACTIVE' AND end_at <= :now AND deleted_at IS NULL
                 AND NOT EXISTS (SELECT 1 FROM bids b WHERE b.auction_id = auctions.id
                     AND b.status = 'QUEUED' AND b.requested_at >= auctions.start_at

@@ -205,6 +205,12 @@ public class AuctionService {
         }
     }
 
+    @Transactional
+    public void cancelUnscheduled(Auction auction) {
+        stateMachine.cancelUnscheduled(auction);
+        publishCancellation(auction, "SYSTEM", SYSTEM_ACTOR, "NOT_SCHEDULED");
+    }
+
     private void publishCancellation(Auction auction, String cancelledBy, UUID actorId, String reason) {
         auction.recordCancellation(cancelledBy, actorId, reason,
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
@@ -233,6 +239,9 @@ public class AuctionService {
                 .orElseThrow(() -> new DomainException(AuctionErrorCode.AUCTION_NOT_FOUND));
         if (!auction.getSellerId().equals(seller.id())) {
             throw new DomainException(AuctionErrorCode.AUCTION_FORBIDDEN);
+        }
+        if (!clock.instant().isBefore(auction.getEndAt())) {
+            throw new DomainException(AuctionErrorCode.AUCTION_ILLEGAL_TRANSITION, "The auction end time has passed");
         }
         reputation.requireEligible(seller.id(), EligibilityAction.SELL);
         stateMachine.transition(auction, AuctionStatus.SCHEDULED);

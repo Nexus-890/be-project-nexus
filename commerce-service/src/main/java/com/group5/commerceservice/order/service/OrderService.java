@@ -393,7 +393,12 @@ public class OrderService {
         if (request.status() == OrderStatus.COMPLETED)
             throw new DomainException(CommerceErrorCode.ILLEGAL_TRANSITION,
                     "Completion requires buyer receipt confirmation or the automatic completion job");
-        stateMachine.move(orderId, request.status(), user.id(), request.reason());
+        if (request.status() == OrderStatus.CANCELED && orderRepository.findStatusById(orderId)
+                .filter(current -> current.canMoveTo(OrderStatus.CANCELED)).isPresent()) {
+            cancel(user, orderId, new CancelOrderRequest(request.reason()));
+        } else {
+            stateMachine.move(orderId, request.status(), user.id(), request.reason());
+        }
         entityManager.flush();
         orderRepository.findById(orderId).ifPresent(entityManager::refresh);
         return orderRepository.findById(orderId).map(order -> toOrderResponse(order, user))

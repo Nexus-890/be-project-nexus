@@ -52,6 +52,13 @@ public class AuctionStateMachine {
         };
     }
 
+    void cancelUnscheduled(Auction auction) {
+        if (auction.getStatus() != CREATED) {
+            throw new DomainException(AuctionErrorCode.AUCTION_ILLEGAL_TRANSITION);
+        }
+        apply(auction, CANCELLED);
+    }
+
     private void apply(Auction auction, AuctionStatus to) {
         if (!canTransition(auction.getStatus(), to)) {
             throw new DomainException(AuctionErrorCode.AUCTION_ILLEGAL_TRANSITION);

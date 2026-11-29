@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -109,11 +111,12 @@ class ReputationEventTracingIntegrationTest extends RatingPostgresIntegrationTes
         assertThat(tracer.currentSpan()).isNull();
     }
 
-    @Test
-    void buyerCancelledAuctionOrderAppliesNoPenalty() {
+    @ParameterizedTest
+    @ValueSource(strings = {"BUYER_CANCELLED", "STAFF_CANCELLED"})
+    void cancelledAuctionOrderAppliesNoPenalty(String reason) {
         var record = input("AuctionPaymentTimeout", UUID.randomUUID(), UUID.randomUUID());
         var payload = (tools.jackson.databind.node.ObjectNode) record.value().payload().deepCopy();
-        payload.put("reason", "BUYER_CANCELLED");
+        payload.put("reason", reason);
         var cancelled = new EventEnvelope<>(UUID.randomUUID(), "AuctionPaymentTimeout", record.value().aggregateId(),
                 Instant.now(), "input", (JsonNode) payload);
 

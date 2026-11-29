@@ -15,6 +15,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Set;
 import java.util.function.Consumer;
 
 @Component
@@ -23,6 +24,7 @@ public class ReputationEventConsumer {
     public static final String COMPLETION = "rating-service.reputation.order-completed";
     public static final String RATING = "rating-service.reputation.user-rated";
     public static final String TIMEOUT = "rating-service.reputation.auction-timeout";
+    private static final Set<String> UNPENALISED_REASONS = Set.of("BUYER_CANCELLED", "STAFF_CANCELLED");
     private final IdempotentConsumer idempotency;
     private final ReputationService reputations;
     private final Tracer tracer;
@@ -54,7 +56,7 @@ public class ReputationEventConsumer {
     public void auction(ConsumerRecord<String, EventEnvelope<JsonNode>> record) {
         EventEnvelope<JsonNode> event = required(record);
         if (!"AuctionPaymentTimeout".equals(event.eventType())
-                || "BUYER_CANCELLED".equals(event.payload().path("reason").asString())) return;
+                || UNPENALISED_REASONS.contains(event.payload().path("reason").asString())) return;
         var input = ReputationInputs.Timeout.from(event.payload());
         verify(record, Topics.AUCTION, input.auctionId().toString(), input.auctionId().toString());
         handle(TIMEOUT, event, envelope -> reputations.timeout(input, envelope.eventId()));

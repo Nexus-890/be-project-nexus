@@ -7,6 +7,7 @@ import com.group5.commerceservice.cart.dto.CatalogClient;
 import com.group5.commerceservice.cart.entity.Cart;
 import com.group5.commerceservice.cart.repository.CartRepository;
 import com.group5.commerceservice.order.dto.request.CancelOrderRequest;
+import com.group5.commerceservice.order.dto.request.ChangeOrderStatusRequest;
 import com.group5.commerceservice.order.dto.response.OrderGroupResponse;
 import com.group5.commerceservice.order.dto.response.OrderResponse;
 import com.group5.commerceservice.order.entity.Order;
@@ -238,6 +239,30 @@ class OrderCancellationTest {
                 .isEqualTo(support.id().toString());
         assertThat(cartLines(owner.id())).containsExactly(cup + " x1 @ 200000.00");
         assertThat(cartLines(support.id())).isEmpty();
+    }
+
+    @Test
+    void theAdminStatusChangeToCanceledRunsTheSameCancellation() {
+        CurrentUser admin = new CurrentUser(UUID.randomUUID(), Set.of("ADMIN"), Set.of("ORDER.VIEW", "ORDER.CANCEL"));
+        UUID buyerId = UUID.randomUUID();
+        UUID pendingGroup = insertGroup(buyerId, "PENDING");
+        UUID pending = insertOrder(pendingGroup, buyerId, OrderStatus.PENDING, "150000.00");
+        UUID paidGroup = insertGroup(buyerId, "PAID");
+        UUID paid = insertOrder(paidGroup, buyerId, OrderStatus.PAID, "200000.00");
+        ChangeOrderStatusRequest request = new ChangeOrderStatusRequest(OrderStatus.CANCELED, "Cancelled by support");
+
+        assertThat(orderService.changeStatus(admin, pending, request).status()).isEqualTo(OrderStatus.CANCELED);
+        assertThat(orderService.changeStatus(admin, paid, request).status()).isEqualTo(OrderStatus.CANCELED);
+
+        assertThat(groupStatus(pendingGroup)).isEqualTo("CANCELED");
+        assertThat(groupStatus(paidGroup)).isEqualTo("PAID");
+        assertThat(events("OrderGroupCancelled", pendingGroup)).hasSize(1);
+        assertThat(events("OrderCancelled", pending)).singleElement().satisfies(event -> {
+            assertThat(event.get("payload").get("paidAmount").asString()).isEqualTo("0.00");
+            assertThat(event.get("payload").get("actorId").asString()).isEqualTo(admin.id().toString());
+        });
+        assertThat(events("OrderCancelled", paid)).singleElement().satisfies(event ->
+                assertThat(event.get("payload").get("paidAmount").asString()).isEqualTo("200000.00"));
     }
 
     @Test

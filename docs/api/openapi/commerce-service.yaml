@@ -7183,7 +7183,7 @@ paths:
         - "Orders"
       operationId: "changeOrderStatus"
       summary: "Change an order status"
-      description: "ADMIN role required at the service. Allowed administrative transitions: PENDING -> PAID/CANCELED; PAID -> CANCELED/SHIPPED; SHIPPED -> DELIVERED; CANCELED -> REFUND_REQUESTED; REFUND_REQUESTED -> REFUNDED. DELIVERED -> COMPLETED is reserved for buyer confirmation or the automatic completion job and returns 409 here. Delivery persists the confirmation window. Concurrent or illegal moves return 409. Every successful change appends status history."
+      description: "ADMIN role required at the service. Allowed administrative transitions: PENDING -> PAID/CANCELED; PAID -> CANCELED/SHIPPED; SHIPPED -> DELIVERED; CANCELED -> REFUND_REQUESTED; REFUND_REQUESTED -> REFUNDED. DELIVERED -> COMPLETED is reserved for buyer confirmation or the automatic completion job and returns 409 here. Delivery persists the confirmation window. Moving to CANCELED runs the same cancellation as POST /api/v1/orders/{id}/cancel: a PENDING order cancels its whole group, vouchers are released and OrderCancelled is published, so stock, refund and auction follow-ups run. Concurrent or illegal moves return 409. Every successful change appends status history."
       security:
         -
           bearerAuth: []

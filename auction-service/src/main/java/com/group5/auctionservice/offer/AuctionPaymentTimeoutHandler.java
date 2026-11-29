@@ -25,6 +25,7 @@ public class AuctionPaymentTimeoutHandler {
     public static final String CONSUMER = "auction-payment-timeout";
     public static final String PAYMENT_DEADLINE_EXPIRED = "PAYMENT_DEADLINE_EXPIRED";
     public static final String BUYER_CANCELLED = "BUYER_CANCELLED";
+    public static final String STAFF_CANCELLED = "STAFF_CANCELLED";
     private final IdempotentConsumer idempotent;
     private final AuctionRepository auctions;
     private final AuctionStateMachine states;
@@ -39,7 +40,7 @@ public class AuctionPaymentTimeoutHandler {
         var event = record.value();
         if (!"OrderCancelled".equals(event.eventType())
                 || !"AUCTION".equals(event.payload().path("orderType").asString())
-                || !(deadline(event.payload()) || buyerCancelled(event.payload()))) return;
+                || !(deadline(event.payload()) || unpaidCancel(event.payload()))) return;
         UUID order = uuid(event.payload(), "orderId");
         if (!order.toString().equals(event.aggregateId()) || !event.aggregateId().equals(record.key()))
             throw new IllegalArgumentException("Order identity mismatch");
@@ -69,7 +70,7 @@ public class AuctionPaymentTimeoutHandler {
                 || !auction.getSellerId().equals(uuid(payload, "sellerId")))
             throw new IllegalArgumentException("Timeout parties do not match the settled auction");
         boolean deadline = deadline(payload);
-        if (!deadline && !buyerCancelled(payload)) return;
+        if (!deadline && !unpaidCancel(payload)) return;
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         if (deadline) {
             Instant cancelledAt = Instant.parse(payload.path("cancelledAt").asString());
@@ -87,7 +88,7 @@ public class AuctionPaymentTimeoutHandler {
         outbox.write("Auction", Topics.AUCTION, envelopes.create("AuctionPaymentTimeout", auctionId.toString(), Map.of(
                 "auctionId", auctionId, "orderId", order, "winnerId", auction.getWinnerId(),
                 "sellerId", auction.getSellerId(), "paymentDueAt", auction.getPaymentDueAt(), "timedOutAt", now,
-                "reason", deadline ? PAYMENT_DEADLINE_EXPIRED : BUYER_CANCELLED, "auctionVersion", auction.getVersion())));
+                "reason", reason(payload), "auctionVersion", auction.getVersion())));
         jdbc.update("DELETE FROM auction_pending_timeouts WHERE order_id=?", order);
     }
 
@@ -106,10 +107,15 @@ public class AuctionPaymentTimeoutHandler {
         return PAYMENT_DEADLINE_EXPIRED.equals(payload.path("reason").asString());
     }
 
-    private static boolean buyerCancelled(JsonNode payload) {
-        String buyer = payload.path("buyerId").asString();
-        return !buyer.isEmpty() && buyer.equals(payload.path("actorId").asString())
+    private static boolean unpaidCancel(JsonNode payload) {
+        return !payload.path("buyerId").asString().isEmpty() && !payload.path("actorId").asString().isEmpty()
                 && new java.math.BigDecimal(payload.path("paidAmount").asString("0")).signum() == 0;
+    }
+
+    private static String reason(JsonNode payload) {
+        if (deadline(payload)) return PAYMENT_DEADLINE_EXPIRED;
+        return payload.path("buyerId").asString().equals(payload.path("actorId").asString())
+                ? BUYER_CANCELLED : STAFF_CANCELLED;
     }
 
     static UUID uuid(JsonNode node, String name) { return UUID.fromString(node.path(name).asString()); }

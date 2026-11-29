@@ -29,6 +29,7 @@ public class AuctionScheduler {
 
     private final AuctionRepository auctions;
     private final AuctionStateMachine stateMachine;
+    private final AuctionService lifecycle;
     private final EventEnvelopeFactory envelopes;
     private final OutboxWriter outbox;
     private final Tracer tracer;
@@ -36,10 +37,11 @@ public class AuctionScheduler {
     private final TransactionTemplate transactions;
 
     public AuctionScheduler(AuctionRepository auctions, AuctionStateMachine stateMachine,
-                            EventEnvelopeFactory envelopes, OutboxWriter outbox, Tracer tracer,
+                            AuctionService lifecycle, EventEnvelopeFactory envelopes, OutboxWriter outbox, Tracer tracer,
                             Clock clock, PlatformTransactionManager transactionManager) {
         this.auctions = auctions;
         this.stateMachine = stateMachine;
+        this.lifecycle = lifecycle;
         this.envelopes = envelopes;
         this.outbox = outbox;
         this.tracer = tracer;
@@ -57,6 +59,7 @@ public class AuctionScheduler {
             Instant now = clock.instant();
             transitionDue(() -> auctions.lockAuctionsDueToStart(now, BATCH_SIZE), AuctionStatus.ACTIVE);
             transitionDue(() -> auctions.lockAuctionsDueToEnd(now, BATCH_SIZE), AuctionStatus.ENDED);
+            transitionDue(() -> auctions.lockUnscheduledPastEnd(now, BATCH_SIZE), AuctionStatus.CANCELLED);
         } catch (RuntimeException failure) {
             span.error(failure);
             throw failure;
@@ -70,6 +73,10 @@ public class AuctionScheduler {
             Integer selected = transactions.execute(status -> {
                 List<UUID> ids = lockDue.get();
                 for (Auction auction : auctions.findAllById(ids)) {
+                    if (target == AuctionStatus.CANCELLED) {
+                        lifecycle.cancelUnscheduled(auction);
+                        continue;
+                    }
                     // POST chưa commit hoặc còn request hợp lệ: giữ ACTIVE để consumer xử lý trước.
                     if (target == AuctionStatus.ENDED && (!auctions.tryCloseBidAdmission(auction.getId())
                             || auctions.hasEligibleQueuedBids(auction.getId()))) continue;

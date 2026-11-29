@@ -86,9 +86,23 @@ class SecondChanceOfferIntegrationTest {
         UUID b=UUID.randomUUID();bid(b,480,"PLACED");
         assertThat(send().bidderId()).isEqualTo(b);assertThat(events("SecondChanceOffered")).isEqualTo(1);
     }
-    @Test void staffCancelAndPaidBuyerCancelKeepTheAuctionSettled() {
-        jdbc.update("UPDATE auctions SET payment_due_at=now()+interval '1 day' WHERE id=?",auction);
+    @Test void unpaidStaffCancelLetsTheSellerOfferTheNextBidderWithItsOwnReason() {
+        UUID b=UUID.randomUUID();bid(b,480,"PLACED");
         timeouts.receive(cancelBy(UUID.randomUUID(),"0.00","Fraud check"));
+        assertThat(state()).isEqualTo("PAYMENT_TIMEOUT");
+        assertThat(jdbc.queryForObject("SELECT payload->'payload'->>'reason' FROM outbox WHERE aggregate_id=? AND event_type='AuctionPaymentTimeout'",
+                String.class,auction.toString())).isEqualTo("STAFF_CANCELLED");
+        assertThat(send().bidderId()).isEqualTo(b);
+    }
+    @Test void restrictedBidderIsSkippedInsteadOfBlockingTheOffer() {
+        timeout();UUID restricted=UUID.randomUUID(),next=UUID.randomUUID();bid(restricted,490,"PLACED");bid(next,480,"PLACED");
+        doThrow(new DomainException(AuctionErrorCode.AUCTION_REPUTATION_RESTRICTED)).when(guard).requireEligible(restricted,EligibilityAction.BID);
+        assertThat(offers.seller(auction,owner).candidate().bidderId()).isEqualTo(next);
+        assertThat(send().bidderId()).isEqualTo(next);
+    }
+    @Test void paidCancelKeepsTheAuctionSettled() {
+        jdbc.update("UPDATE auctions SET payment_due_at=now()+interval '1 day' WHERE id=?",auction);
+        timeouts.receive(cancelBy(UUID.randomUUID(),"500.00","Fraud check"));
         timeouts.receive(cancelBy(first,"500.00","Changed my mind"));
         assertThat(state()).isEqualTo("SETTLED");assertThat(events("AuctionPaymentTimeout")).isZero();
     }
@@ -148,6 +162,7 @@ class SecondChanceOfferIntegrationTest {
         var one=send();trace(()->offers.respond(one.id(),user(b,"BUYER"),false));
         assertThatThrownBy(()->trace(()->offers.respond(one.id(),user(b,"BUYER"),true))).isInstanceOf(DomainException.class);
         var two=send();assertThat(two.bidderId()).isEqualTo(c);
+        trace(()->{offers.stock(two.id(),auction,true);return null;});
         jdbc.update("UPDATE auction_offers SET offered_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE id=?",two.id());
         trace(()->{offers.expire(two.id());offers.expire(two.id());return null;});
         assertThat(events("SecondChanceDeclined")).isEqualTo(1);assertThat(events("SecondChanceExpired")).isEqualTo(1);
@@ -155,6 +170,22 @@ class SecondChanceOfferIntegrationTest {
         var exhausted=offers.seller(auction,owner);
         assertThat(exhausted.canOffer()).isFalse();assertThat(exhausted.eligibilityUnavailable()).isFalse();
         assertThatThrownBy(()->trace(()->offers.send(auction,owner))).isInstanceOf(DomainException.class).hasMessageContaining("No eligible");
+    }
+    @Test void bidderWhoseOfferStockWasRejectedIsNotInvitedAndCanBeOfferedAgain() {
+        timeout();UUID b=UUID.randomUUID(),c=UUID.randomUUID();bid(b,480,"PLACED");bid(c,470,"PLACED");
+        var rejected=send();assertThat(rejected.bidderId()).isEqualTo(b);
+        trace(()->{offers.stock(rejected.id(),auction,false);return null;});
+        assertThat(events("SecondChanceOfferReady")).isZero();assertThat(events("SecondChanceExpired")).isEqualTo(1);
+        assertThat(state()).isEqualTo("PAYMENT_TIMEOUT");assertThat(offers.mine(b,0,10)).isEmpty();
+        assertThat(offers.seller(auction,owner).candidate().bidderId()).isEqualTo(b);
+        var retried=send();assertThat(retried.bidderId()).isEqualTo(b);assertThat(retried.id()).isNotEqualTo(rejected.id());
+        trace(()->{offers.stock(rejected.id(),auction,true);offers.stock(retried.id(),auction,true);return null;});
+        assertThat(events("SecondChanceOfferReady")).isEqualTo(1);
+        assertThat(offers.mine(b,0,10).getContent()).extracting(SecondChanceOfferService.Offer::id).containsExactly(retried.id());
+        jdbc.update("UPDATE auction_offers SET offered_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE id=?",retried.id());
+        trace(()->{offers.expire(retried.id());return null;});
+        assertThat(send().bidderId()).isEqualTo(c);
+        assertThat(offers.mine(b,0,10).getTotalElements()).isEqualTo(1);
     }
     @Test void acceptRequiresStockAndCreatesFreshRoundWhileOldOrderEventsAreHarmless() {
         timeout();UUID b=UUID.randomUUID();bid(b,480,"PLACED");var offer=send();

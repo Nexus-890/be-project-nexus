@@ -99,9 +99,9 @@ public class SecondChanceOfferService {
 
     @Transactional(readOnly = true)
     public Page<Offer> mine(UUID buyer, int page, int size) {
-        var rows = jdbc.query(select() + " WHERE o.bidder_id=? ORDER BY o.offered_at DESC,o.id DESC LIMIT ? OFFSET ?",
+        var rows = jdbc.query(select() + " WHERE o.bidder_id=? AND (o.stock_ready OR o.status<>'EXPIRED') ORDER BY o.offered_at DESC,o.id DESC LIMIT ? OFFSET ?",
                 this::row, buyer, size, Math.multiplyExact((long) page, size));
-        long total = jdbc.queryForObject("SELECT count(*) FROM auction_offers WHERE bidder_id=?", Long.class, buyer);
+        long total = jdbc.queryForObject("SELECT count(*) FROM auction_offers WHERE bidder_id=? AND (stock_ready OR status<>'EXPIRED')", Long.class, buyer);
         return new PageImpl<>(rows, PageRequest.of(page, size), total);
     }
 
@@ -193,7 +193,8 @@ public class SecondChanceOfferService {
                 SELECT bidder_id,bidder_name,amount FROM (
                   SELECT DISTINCT ON (b.bidder_id) b.bidder_id,b.bidder_name,b.amount,b.placed_at,b.id
                   FROM bids b WHERE b.auction_id=? AND b.status IN ('PLACED','OUTBID','WON') AND b.bidder_id<>?
-                    AND b.bidder_id<>? AND NOT EXISTS(SELECT 1 FROM auction_offers o WHERE o.auction_id=b.auction_id AND o.bidder_id=b.bidder_id)
+                    AND b.bidder_id<>? AND NOT EXISTS(SELECT 1 FROM auction_offers o WHERE o.auction_id=b.auction_id AND o.bidder_id=b.bidder_id
+                        AND (o.stock_ready OR o.status<>'EXPIRED'))
                     AND NOT EXISTS(SELECT 1 FROM auction_payment_timeouts t WHERE t.auction_id=b.auction_id AND t.winner_id=b.bidder_id)
                   ORDER BY b.bidder_id,b.amount DESC,b.placed_at,b.id
                 ) ranked ORDER BY amount DESC,placed_at,id
@@ -205,7 +206,8 @@ public class SecondChanceOfferService {
         for (Candidate candidate : candidates) {
             try { eligibility.requireEligible(candidate.bidderId(), EligibilityAction.BID); return candidate; }
             catch (DomainException failure) {
-                if (!AUCTION_REPUTATION_TOO_LOW.code().equals(failure.getErrorCode())) throw failure;
+                if (!AUCTION_REPUTATION_TOO_LOW.code().equals(failure.getErrorCode())
+                        && !AUCTION_REPUTATION_RESTRICTED.code().equals(failure.getErrorCode())) throw failure;
             }
         }
         return null;
