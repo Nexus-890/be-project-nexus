@@ -1,6 +1,7 @@
 package com.group5.userservice.iam;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.userservice.address.AddressService;
 import com.group5.userservice.iam.dto.UpdateProfileRequest;
 import com.group5.userservice.iam.dto.UserResponse;
 import com.group5.userservice.iam.entity.User;
@@ -63,7 +64,7 @@ class UserProfileServiceTest {
     @BeforeEach
     void setUp() {
         when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(transactionStatus);
-        userService = new UserService(userRepository, iamProperties, keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class));
+        userService = new UserService(userRepository, iamProperties, keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class), mock(AddressService.class));
         user = existingUser();
     }
 

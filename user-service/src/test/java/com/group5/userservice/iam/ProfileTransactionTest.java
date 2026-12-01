@@ -1,6 +1,7 @@
 package com.group5.userservice.iam;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.userservice.address.AddressService;
 import com.group5.userservice.iam.dto.UpdateProfileRequest;
 import com.group5.userservice.iam.dto.UserResponse;
 import com.group5.userservice.iam.entity.User;
@@ -334,7 +335,7 @@ class ProfileTransactionTest {
     }
 
     private UserService serviceUsing(UserRepository repository) {
-        return new UserService(repository, new IamProperties(), buyerKeycloak(), transactionManager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class));
+        return new UserService(repository, new IamProperties(), buyerKeycloak(), transactionManager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class), mock(AddressService.class));
     }
 
     private void assertConflict(Runnable action) {
@@ -403,7 +404,7 @@ class ProfileTransactionTest {
 
         @Bean
         UserService userService(UserRepository repository, PlatformTransactionManager manager) {
-            return new UserService(repository, new IamProperties(), buyerKeycloak(), manager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class));
+            return new UserService(repository, new IamProperties(), buyerKeycloak(), manager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class), mock(AddressService.class));
         }
     }
 }

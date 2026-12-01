@@ -1,6 +1,7 @@
 package com.group5.userservice.iam;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.userservice.address.AddressService;
 import com.group5.userservice.shared.exception.UserErrorCode;
 import com.group5.userservice.iam.dto.RegisterRequest;
 import com.group5.userservice.iam.dto.UpdateProfileRequest;
@@ -41,15 +42,18 @@ public class UserService {
     private final TransactionTemplate transaction;
     private final EmailVerificationService emailVerification;
     private final PhoneVerificationRepository phoneVerifications;
+    private final AddressService addresses;
 
     public UserService(UserRepository userRepository, IamProperties iamProperties,
                        KeycloakAdminClient keycloak, PlatformTransactionManager transactionManager,
-                       EmailVerificationService emailVerification, PhoneVerificationRepository phoneVerifications) {
+                       EmailVerificationService emailVerification, PhoneVerificationRepository phoneVerifications,
+                       AddressService addresses) {
         this.userRepository = userRepository;
         this.iamProperties = iamProperties;
         this.keycloak = keycloak;
         this.emailVerification = emailVerification;
         this.phoneVerifications = phoneVerifications;
+        this.addresses = addresses;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -257,7 +261,12 @@ public class UserService {
         user.setAddress(request.address());
         user.setDateOfBirth(LocalDate.parse(request.dateOfBirth()));
 
-        return UserResponse.from(userRepository.saveAndFlush(user), List.of(roleCode));
+        UserResponse created = UserResponse.from(userRepository.saveAndFlush(user), List.of(roleCode));
+        if (request.deliveryAddress() != null) {
+            // Same transaction: a failed address rolls the profile back and register() removes the Keycloak account.
+            addresses.create(userId, request.deliveryAddress().toAddressRequest(request.fullName(), request.phone()));
+        }
+        return created;
     }
 
     private static DomainException duplicate(String field) {

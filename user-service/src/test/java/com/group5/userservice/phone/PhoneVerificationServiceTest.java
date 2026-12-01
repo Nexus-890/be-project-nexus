@@ -1,6 +1,7 @@
 package com.group5.userservice.phone;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.userservice.address.AddressService;
 import com.group5.userservice.iam.EmailVerificationService;
 import com.group5.userservice.iam.KeycloakAdminClient;
 import com.group5.userservice.iam.UserRepository;
@@ -268,7 +269,7 @@ class PhoneVerificationServiceTest {
         UserService userService(UserRepository users, PhoneVerificationRepository verifications,
                                 PlatformTransactionManager manager) {
             return new UserService(users, new IamProperties(), mock(KeycloakAdminClient.class), manager,
-                    mock(EmailVerificationService.class), verifications);
+                    mock(EmailVerificationService.class), verifications, mock(AddressService.class));
         }
     }
 }

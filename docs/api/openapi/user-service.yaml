@@ -8700,6 +8700,39 @@ components:
           type: "string"
           format: "date"
           description: "Valid yyyy-MM-dd date; must not be in the future in the service clock."
+        deliveryAddress:
+          $ref: "#/components/schemas/RegisterAddress"
+    RegisterAddress:
+      type: "object"
+      description: "Optional. Stored in the same transaction as the profile as the first, default address of the address book; the recipient name and phone come from the profile."
+      required:
+        - "addressLine"
+        - "provinceCode"
+        - "provinceName"
+        - "wardCode"
+        - "wardName"
+      properties:
+        addressLine:
+          type: "string"
+          pattern: "\\S"
+          minLength: 1
+          maxLength: 255
+        provinceCode:
+          type: "string"
+          pattern: "^[1-9][0-9]{0,8}$"
+        provinceName:
+          type: "string"
+          pattern: "\\S"
+          minLength: 1
+          maxLength: 100
+        wardCode:
+          type: "string"
+          pattern: "^[1-9][0-9]{0,8}$"
+        wardName:
+          type: "string"
+          pattern: "\\S"
+          minLength: 1
+          maxLength: 100
     UpdateProfile:
       type: "object"
       required: []

@@ -153,6 +153,41 @@ class RegistrationIntegrationTest {
     }
 
     @Test
+    void registrationAddressIsTheDefaultAddressTheBuyerSeesAfterSigningIn() throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>(request("address@nexus.test", "0901234567", "001234"));
+        body.put("deliveryAddress", Map.of("addressLine", "1 Main Street", "provinceCode", "202",
+                "provinceName", "Ho Chi Minh", "wardCode", "20101", "wardName", "Ben Nghe"));
+        assertThat(post(REGISTER, body).statusCode()).isEqualTo(201);
+        KeycloakTestServer.markEmailVerified(KeycloakTestServer.userIdByEmail("address@nexus.test").orElseThrow());
+        String token = KeycloakTestServer.signIn("address@nexus.test", PASSWORD);
+
+        HttpResponse<String> listed = get("/api/v1/users/me/addresses", token);
+
+        assertThat(listed.statusCode()).isEqualTo(200);
+        JsonNode addresses = JSON.readTree(listed.body()).get("data");
+        assertThat(addresses.size()).isEqualTo(1);
+        assertThat(addresses.get(0).get("isDefault").asBoolean()).isTrue();
+        assertThat(addresses.get(0).get("recipientName").asString()).isEqualTo("Registered Buyer");
+        assertThat(addresses.get(0).get("phone").asString()).isEqualTo("0901234567");
+        assertThat(addresses.get(0).get("wardCode").asString()).isEqualTo("20101");
+        assertThat(JSON.readTree(get("/api/v1/users/me", token).body()).get("data").get("address").asString()).isNotBlank();
+    }
+
+    @Test
+    void invalidRegistrationAddressCreatesNoAccount() throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>(request("bad@nexus.test", "0901234567", "001234"));
+        body.put("deliveryAddress", Map.of("addressLine", "1 Main Street", "provinceCode", "abc",
+                "provinceName", "Ho Chi Minh", "wardCode", "20101", "wardName", "Ben Nghe"));
+
+        HttpResponse<String> response = post(REGISTER, body);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("deliveryAddress.provinceCode");
+        assertThat(KeycloakTestServer.userIdByEmail("bad@nexus.test")).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from users", Long.class)).isZero();
+    }
+
+    @Test
     void newAccountSignsInThroughKeycloakAndReadsItsOwnProfile() throws Exception {
         assertThat(post(REGISTER, request("login@nexus.test", "0901234567", "001234")).statusCode()).isEqualTo(201);
         UUID keycloakId = KeycloakTestServer.userIdByEmail("login@nexus.test").orElseThrow();

@@ -4,6 +4,7 @@ import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.Payload;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -48,7 +49,10 @@ public record RegisterRequest(
 
         @NotBlank(message = "Date of birth is required")
         @RegisterRequest.DateOfBirth
-        String dateOfBirth
+        String dateOfBirth,
+
+        @Valid
+        RegisterAddress deliveryAddress
 ) {
     public RegisterRequest {
         email = email == null ? null : email.trim().toLowerCase(Locale.ROOT);
@@ -58,6 +62,12 @@ public record RegisterRequest(
         gender = trim(gender);
         address = trim(address);
         dateOfBirth = trim(dateOfBirth);
+    }
+
+    /** Đăng ký không kèm địa chỉ giao hàng: chỉ lưu địa chỉ hồ sơ. */
+    public RegisterRequest(String email, String phone, String password, String fullName, String identityNumber,
+                           String gender, String address, String dateOfBirth) {
+        this(email, phone, password, fullName, identityNumber, gender, address, dateOfBirth, null);
     }
 
     private static String trim(String value) {

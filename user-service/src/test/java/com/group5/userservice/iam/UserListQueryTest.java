@@ -1,6 +1,7 @@
 package com.group5.userservice.iam;
 
 import org.springframework.data.domain.Page;
+import com.group5.userservice.address.AddressService;
 import com.group5.userservice.iam.dto.UserListRequest;
 import com.group5.userservice.iam.dto.UserResponse;
 import com.group5.userservice.iam.entity.User;
@@ -188,7 +189,7 @@ class UserListQueryTest {
         @Bean
         UserService userService(UserRepository repository, KeycloakAdminClient keycloak,
                                 PlatformTransactionManager manager) {
-            return new UserService(repository, new IamProperties(), keycloak, manager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class));
+            return new UserService(repository, new IamProperties(), keycloak, manager, mock(EmailVerificationService.class), mock(PhoneVerificationRepository.class), mock(AddressService.class));
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.group5.userservice.iam;
 
 import com.group5.common_core.exception.DomainException;
+import com.group5.userservice.address.AddressService;
+import com.group5.userservice.address.dto.AddressRequest;
+import com.group5.userservice.iam.dto.RegisterAddress;
 import com.group5.userservice.iam.dto.RegisterRequest;
 import com.group5.userservice.iam.dto.UserResponse;
 import com.group5.userservice.iam.entity.User;
@@ -53,6 +56,9 @@ class UserServiceTest {
     private EmailVerificationService emailVerification;
 
     @Mock
+    private AddressService addresses;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     @Mock
@@ -65,7 +71,7 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         lenient().when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(transactionStatus);
-        userService = new UserService(userRepository, iamProperties, keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class));
+        userService = new UserService(userRepository, iamProperties, keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class), addresses);
     }
 
     @Test
@@ -81,7 +87,7 @@ class UserServiceTest {
     @Test
     void registerDefaultsToBuyerAndAllowSelfRegistrationWhenPropertiesAreAbsent() {
         UserService serviceWithAbsentProperties =
-                new UserService(userRepository, new IamProperties(), keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class));
+                new UserService(userRepository, new IamProperties(), keycloak, transactionManager, emailVerification, mock(PhoneVerificationRepository.class), addresses);
         givenRegistrationCanSave();
 
         UserResponse response = serviceWithAbsentProperties.register(validRequest());
@@ -102,6 +108,45 @@ class UserServiceTest {
         assertThat(savedUser.getValue().getId()).isEqualTo(KEYCLOAK_ID);
         assertThat(response.id()).isEqualTo(KEYCLOAK_ID);
         verify(keycloak, never()).deleteUser(any());
+    }
+
+    @Test
+    void registrationAddressBecomesTheDefaultAddressWithTheProfileNameAndPhone() {
+        givenRegistrationCanSave();
+
+        userService.register(withDeliveryAddress(validRequest()));
+
+        verify(addresses).create(KEYCLOAK_ID, new AddressRequest("Buyer One", "0901234567", "1 Main Street",
+                "202", "Ho Chi Minh", "20101", "Ben Nghe", true));
+    }
+
+    @Test
+    void registrationWithoutADeliveryAddressLeavesTheAddressBookEmpty() {
+        givenRegistrationCanSave();
+
+        userService.register(validRequest());
+
+        verifyNoInteractions(addresses);
+    }
+
+    @Test
+    void failedDeliveryAddressRollsBackTheProfileAndDeletesTheKeycloakAccount() {
+        givenRegistrationCanSave();
+        IllegalStateException original = new IllegalStateException("address insert failed");
+        when(addresses.create(any(), any())).thenThrow(original);
+
+        assertThat(catchThrowableOfType(IllegalStateException.class,
+                () -> userService.register(withDeliveryAddress(validRequest())))).isSameAs(original);
+
+        verify(transactionManager).rollback(transactionStatus);
+        verify(keycloak).deleteUser(KEYCLOAK_ID);
+        verifyNoInteractions(emailVerification);
+    }
+
+    private static RegisterRequest withDeliveryAddress(RegisterRequest request) {
+        return new RegisterRequest(request.email(), request.phone(), request.password(), request.fullName(),
+                request.identityNumber(), request.gender(), request.address(), request.dateOfBirth(),
+                new RegisterAddress(" 1 Main Street ", "202", "Ho Chi Minh", "20101", "Ben Nghe"));
     }
 
     @Test

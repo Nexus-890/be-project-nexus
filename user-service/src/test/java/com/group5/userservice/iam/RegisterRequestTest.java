@@ -1,5 +1,6 @@
 package com.group5.userservice.iam;
 
+import com.group5.userservice.iam.dto.RegisterAddress;
 import com.group5.userservice.iam.dto.RegisterRequest;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -47,6 +48,22 @@ class RegisterRequestTest {
         Set<String> fields = violationFields(validRequestWithPassword("é".repeat(37)));
 
         assertThat(fields).doesNotContain("password");
+    }
+
+    @Test
+    void deliveryAddressIsOptionalAndValidatedWhenPresent() {
+        RegisterRequest base = validRequestWithEmail("buyer@nexus.local");
+        assertThat(violationFields(base)).isEmpty();
+        assertThat(violationFields(withAddress(base, new RegisterAddress("1 Main Street", "202", "HCM", "20101", "Ben Nghe"))))
+                .isEmpty();
+        assertThat(violationFields(withAddress(base, new RegisterAddress("x".repeat(256), "0202", " ", "ward", null))))
+                .containsExactlyInAnyOrder("deliveryAddress.addressLine", "deliveryAddress.provinceCode",
+                        "deliveryAddress.provinceName", "deliveryAddress.wardCode", "deliveryAddress.wardName");
+    }
+
+    private static RegisterRequest withAddress(RegisterRequest base, RegisterAddress address) {
+        return new RegisterRequest(base.email(), base.phone(), base.password(), base.fullName(), base.identityNumber(),
+                base.gender(), base.address(), base.dateOfBirth(), address);
     }
 
     @Test
