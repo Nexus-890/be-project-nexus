@@ -698,6 +698,82 @@ class GhnAdapterTest {
         assertThat(requests).hasSize(2);
     }
 
+    @Test
+    void refreshLoadsProvincesAndEveryWardListOnce() {
+        response = this::twoProvinces;
+        GhnAdapter adapter = adapter(shipping(3000, 0, 5, 30000), 1500, 300000);
+        assertThat(adapter.cachedProvinces()).isEmpty();
+
+        adapter.refreshLocalities();
+        adapter.refreshLocalities();
+
+        assertThat(requests).hasSize(3);
+        assertThat(adapter.cachedProvinces()).hasValueSatisfying(provinces -> assertThat(provinces).hasSize(2));
+        assertThat(adapter.cachedWards("1000001"))
+                .contains(List.of(new LocalityResponse("1003646", "Phường A")));
+        assertThat(adapter.cachedWards("1000002"))
+                .contains(List.of(new LocalityResponse("1003647", "Phường B")));
+        assertThat(adapter.cachedWards("1000003")).isEmpty();
+    }
+
+    @Test
+    void refreshReloadsBeforeExpiryAndKeepsTheValidCopyWhenThatFails() throws Exception {
+        response = this::twoProvinces;
+        GhnAdapter adapter = adapter(shipping(3000, 0, 5, 30000), 1500, 2000);
+        adapter.refreshLocalities();
+        Thread.sleep(1600);
+        response = request -> new StubResponse(503, "{}", 0, null);
+        adapter.refreshLocalities();
+
+        assertThat(requests.size()).isGreaterThan(3);
+        assertThat(adapter.cachedProvinces()).isPresent();
+        Thread.sleep(600);
+        assertThat(adapter.cachedProvinces()).isEmpty();
+        assertCode(() -> adapter.getProvinces(deadline()), "SHIPMENT_CARRIER_UNAVAILABLE");
+    }
+
+    @Test
+    void refreshStopsAfterThreeFailuresInARow() {
+        StringBuilder provinces = new StringBuilder("[");
+        for (int id = 1000001; id <= 1000010; id++) {
+            if (id > 1000001) provinces.append(',');
+            provinces.append(locality(id, "Tỉnh " + id, "province", 1, 1));
+        }
+        String body = provinces.append(']').toString();
+        response = request -> request.path().endsWith("province/all") ? success(body)
+                : new StubResponse(503, "{}", 0, null);
+        GhnAdapter adapter = adapter(shipping(3000, 0, 5, 30000), 1500, 300000);
+        adapter.refreshLocalities();
+        assertThat(requests).hasSize(4);
+    }
+
+    @Test
+    void refreshSkipsOneUnusableWardListAndLoadsTheRest() {
+        response = request -> request.query() != null && request.query().contains("province_id=1000001")
+                ? success("[{\"_id\":1}]") : twoProvinces(request);
+        GhnAdapter adapter = adapter(shipping(3000, 0, 5, 30000), 1500, 300000);
+        adapter.refreshLocalities();
+        assertThat(adapter.cachedWards("1000001")).isEmpty();
+        assertThat(adapter.cachedWards("1000002")).isPresent();
+    }
+
+    @Test
+    void zeroTtlDisablesRefresh() {
+        response = this::twoProvinces;
+        adapter(shipping(3000, 0, 5, 30000), 1500, 0).refreshLocalities();
+        assertThat(requests).isEmpty();
+    }
+
+    private StubResponse twoProvinces(CapturedRequest request) {
+        if (request.path().endsWith("province/all")) {
+            return success("[" + locality(1000001, "Hồ Chí Minh", "province", 1, 1) + ","
+                    + locality(1000002, "Hà Nội", "province", 1, 1) + "]");
+        }
+        return request.query().contains("province_id=1000001")
+                ? success("[" + locality(1003646, "Phường A", "ward", 1000001, 1) + "]")
+                : success("[" + locality(1003647, "Phường B", "ward", 1000002, 1) + "]");
+    }
+
     private GhnAdapter adapter(int timeout, int retries) {
         return adapter(shipping(timeout, retries, 5, 30000));
     }

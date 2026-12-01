@@ -19,6 +19,8 @@ import com.group5.shipmentservice.shipping.dto.response.ShippingQuoteResponse;
 import com.group5.shipmentservice.shipping.enums.ShippingServiceType;
 import com.group5.shipmentservice.shipping.enums.ShipmentStatus;
 import com.group5.shipmentservice.shipping.resilience.ShippingDeadline;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -35,11 +37,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 public class GhnAdapter implements CarrierAdapter {
+    private static final Logger log = LoggerFactory.getLogger(GhnAdapter.class);
+    private static final String PROVINCES = "provinces";
+    private static final Duration REFRESH_TIMEOUT = Duration.ofSeconds(10);
+    private static final int REFRESH_FAILURE_LIMIT = 3;
     private static final String MASTER_DATA = "/shiip/public-api/v3/master-data/";
     private static final String PREVIEW_ORDER = "/shiip/public-api/v2/shipping-order/preview";
     private static final String TRACK_ORDER = "/shiip/public-api/v2/shipping-order/detail?order_code=";
@@ -281,36 +288,92 @@ public class GhnAdapter implements CarrierAdapter {
 
     @Override
     public List<LocalityResponse> getProvinces(ShippingDeadline deadline) {
-        return cachedLocalities("provinces", deadline, () -> {
-            JsonNode data = client.get(MASTER_DATA + "province/all?offset=0&limit=200", deadline);
-            return localities(data, "province", 1);
-        });
+        return cachedLocalities(PROVINCES, deadline, this::loadProvinces);
     }
 
     @Override
     public List<LocalityResponse> getWards(String provinceCode, ShippingDeadline deadline) {
         int province = numericCode(provinceCode);
-        return cachedLocalities("wards:" + province, deadline, () -> {
-            JsonNode data = client.get(MASTER_DATA + "ward/all-by-province-id?province_id=" + province
-                    + "&offset=0&limit=200", deadline);
-            return localities(data, "ward", province);
-        });
+        return cachedLocalities(wardsKey(province), deadline, budget -> loadWards(province, budget));
     }
 
-    private List<LocalityResponse> cachedLocalities(String key, ShippingDeadline deadline,
-                                                    Supplier<List<LocalityResponse>> loader) {
-        deadline.remainingOrThrow();
-        CachedLocalities cached = masterData.get(key);
-        if (cached != null && cached.expiresAt() - System.nanoTime() > 0) {
-            return cached.values();
+    @Override
+    public Optional<List<LocalityResponse>> cachedProvinces() {
+        return validCopy(PROVINCES);
+    }
+
+    @Override
+    public Optional<List<LocalityResponse>> cachedWards(String provinceCode) {
+        return validCopy(wardsKey(numericCode(provinceCode)));
+    }
+
+    @Override
+    public void refreshLocalities() {
+        if (properties.masterDataCacheTtlMs() <= 0) return;
+        int failures = 0;
+        if (!refresh(PROVINCES, this::loadProvinces)) failures++;
+        for (LocalityResponse province : validCopy(PROVINCES).orElse(List.of())) {
+            if (failures >= REFRESH_FAILURE_LIMIT || Thread.currentThread().isInterrupted()) return;
+            int code = numericCode(province.code());
+            failures = refresh(wardsKey(code), budget -> loadWards(code, budget)) ? 0 : failures + 1;
         }
-        List<LocalityResponse> values = List.copyOf(loader.get());
-        deadline.remainingOrThrow();
+    }
+
+    private boolean refresh(String key, Function<ShippingDeadline, List<LocalityResponse>> loader) {
+        CachedLocalities cached = masterData.get(key);
+        // Reload in the last quarter of the TTL, so a slow carrier has time to recover before the copy expires.
+        if (cached != null && remainingMs(cached) > properties.masterDataCacheTtlMs() / 4) return true;
+        try {
+            store(key, loader.apply(ShippingDeadline.after(REFRESH_TIMEOUT)));
+            return true;
+        } catch (DomainException error) {
+            log.warn("GHN locality refresh failed key={} code={}", key, error.getErrorCode());
+            // One bad list says nothing about the others; only an unreachable or rejecting carrier stops the run.
+            return !ShipmentErrorCode.CARRIER_UNAVAILABLE.code().equals(error.getErrorCode())
+                    && !ShipmentErrorCode.CARRIER_CONFIGURATION_ERROR.code().equals(error.getErrorCode());
+        }
+    }
+
+    private List<LocalityResponse> loadProvinces(ShippingDeadline deadline) {
+        return localities(client.get(MASTER_DATA + "province/all?offset=0&limit=200", deadline), "province", 1);
+    }
+
+    private List<LocalityResponse> loadWards(int province, ShippingDeadline deadline) {
+        return localities(client.get(MASTER_DATA + "ward/all-by-province-id?province_id=" + province
+                + "&offset=0&limit=200", deadline), "ward", province);
+    }
+
+    private String wardsKey(int province) {
+        return "wards:" + province;
+    }
+
+    private long remainingMs(CachedLocalities cached) {
+        return Duration.ofNanos(cached.expiresAt() - System.nanoTime()).toMillis();
+    }
+
+    private Optional<List<LocalityResponse>> validCopy(String key) {
+        CachedLocalities cached = masterData.get(key);
+        return cached != null && cached.expiresAt() - System.nanoTime() > 0
+                ? Optional.of(cached.values()) : Optional.empty();
+    }
+
+    private List<LocalityResponse> store(String key, List<LocalityResponse> loaded) {
+        List<LocalityResponse> values = List.copyOf(loaded);
         if (properties.masterDataCacheTtlMs() > 0) {
             long ttlNanos = Duration.ofMillis(properties.masterDataCacheTtlMs()).toNanos();
             masterData.put(key, new CachedLocalities(System.nanoTime() + ttlNanos, values));
         }
         return values;
+    }
+
+    private List<LocalityResponse> cachedLocalities(String key, ShippingDeadline deadline,
+                                                    Function<ShippingDeadline, List<LocalityResponse>> loader) {
+        deadline.remainingOrThrow();
+        Optional<List<LocalityResponse>> cached = validCopy(key);
+        if (cached.isPresent()) return cached.get();
+        List<LocalityResponse> values = loader.apply(deadline);
+        deadline.remainingOrThrow();
+        return store(key, values);
     }
 
     @Override

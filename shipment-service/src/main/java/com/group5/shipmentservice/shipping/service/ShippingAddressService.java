@@ -11,6 +11,7 @@ import com.group5.shipmentservice.shipping.resilience.ShippingDeadline;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class ShippingAddressService {
@@ -25,12 +26,20 @@ public class ShippingAddressService {
 
     public List<LocalityResponse> getProvinces() {
         CarrierAdapter adapter = carriers.getDefaultAdapter();
-        return executor.execute(adapter.code(), adapter::getProvinces);
+        // A valid cached list does not need the carrier, so an open breaker must not hide it.
+        return adapter.cachedProvinces()
+                .orElseGet(() -> executor.execute(adapter.code(), adapter::getProvinces));
     }
 
     public List<LocalityResponse> getWards(String provinceCode) {
         validateParentCode(provinceCode);
         CarrierAdapter adapter = carriers.getDefaultAdapter();
+        Optional<List<LocalityResponse>> provinces = adapter.cachedProvinces();
+        if (provinces.isPresent()) {
+            requireCode(provinces.get(), provinceCode);
+            Optional<List<LocalityResponse>> wards = adapter.cachedWards(provinceCode);
+            if (wards.isPresent()) return wards.get();
+        }
         return executor.execute(adapter.code(), deadline -> {
             requireCode(adapter.getProvinces(deadline), provinceCode);
             return adapter.getWards(provinceCode, deadline);

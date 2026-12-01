@@ -48,7 +48,7 @@ class ShippingServiceConfigTest {
         assertThat(environment.getProperty("nexus.shipping.retry-limit")).isEqualTo("3");
         assertThat(environment.getProperty("nexus.shipping.catalog-base-url")).isEmpty();
         assertThat(environment.getProperty("nexus.shipping.ghn.http-timeout-ms")).isEqualTo("1500");
-        assertThat(environment.getProperty("nexus.shipping.ghn.master-data-cache-ttl-ms")).isEqualTo("300000");
+        assertThat(environment.getProperty("nexus.shipping.ghn.master-data-cache-ttl-ms")).isEqualTo("86400000");
         environment.getPropertySources().addFirst(new MapPropertySource("deployment", Map.of(
                 "SHIPPING_CARRIER", "GHN", "SHIPPING_API_TIMEOUT_MS", "1200", "SHIPPING_RETRY_LIMIT", "2",
                 "FREE_SHIPPING_THRESHOLD", "500000", "SHIPPING_DEFAULT_WAREHOUSE_ID", "11111111-1111-4111-8111-111111111111",

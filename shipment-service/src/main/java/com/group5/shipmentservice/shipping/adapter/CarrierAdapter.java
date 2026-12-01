@@ -10,6 +10,7 @@ import com.group5.shipmentservice.shipping.dto.response.LocalityResponse;
 import com.group5.shipmentservice.shipping.dto.response.ShippingQuoteResponse;
 import com.group5.shipmentservice.shipping.resilience.ShippingDeadline;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface CarrierAdapter {
@@ -20,6 +21,20 @@ public interface CarrierAdapter {
     List<LocalityResponse> getProvinces(ShippingDeadline deadline);
 
     List<LocalityResponse> getWards(String provinceCode, ShippingDeadline deadline);
+
+    /** The province list when it is cached and still valid, without calling the carrier. */
+    default Optional<List<LocalityResponse>> cachedProvinces() {
+        return Optional.empty();
+    }
+
+    /** The ward list of a province when it is cached and still valid, without calling the carrier. */
+    default Optional<List<LocalityResponse>> cachedWards(String provinceCode) {
+        return Optional.empty();
+    }
+
+    /** Loads locality lists that are missing or about to expire. Called in the background, never by a request. */
+    default void refreshLocalities() {
+    }
 
     List<ShippingQuoteResponse> quote(CarrierQuoteRequest request, ShippingDeadline deadline);
 

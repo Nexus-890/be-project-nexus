@@ -683,9 +683,10 @@ paths:
         parent_id are returned. The code is the v3 catalog _id as a canonical positive integer string of at
         most 9 digits, without leading zeros. FAKE mode uses its own fixture. The whole list is returned in
         one logical page; there are no pagination parameters. Carrier credentials are used only in the
-        backend. The valid catalog is cached in shipment-service for GHN_MASTER_DATA_CACHE_TTL_MS, 300000ms by
-        default. Only validated, active results are cached; after the TTL the list is reloaded, errors are not
-        cached and an expired copy is never reused.
+        backend. The valid catalog is cached in shipment-service for GHN_MASTER_DATA_CACHE_TTL_MS, 86400000ms
+        (24 hours) by default. Only validated, active results are cached; the list is loaded at startup and
+        reloaded in the background in the last quarter of the TTL. Errors are not cached and an expired copy
+        is never reused. A valid copy is served even while the carrier circuit breaker is open.
       security: []
       x-required-privileges: []
       x-error-codes:
@@ -773,8 +774,9 @@ paths:
         catalog _id as a canonical positive integer string of at most 9 digits, without leading zeros. FAKE
         mode uses its own fixture. The whole list is returned in one logical page; there are no pagination
         parameters. Carrier credentials are used only in the backend. The valid catalog is cached per
-        provinceCode for GHN_MASTER_DATA_CACHE_TTL_MS, 300000ms by default. After the TTL the list is
-        reloaded; errors are not cached and there is no fallback to an expired list.
+        provinceCode for GHN_MASTER_DATA_CACHE_TTL_MS, 86400000ms (24 hours) by default. The lists are loaded at
+        startup and reloaded in the background in the last quarter of the TTL; errors are not cached and there
+        is no fallback to an expired list. A valid copy is served even while the carrier circuit breaker is open.
       security: []
       parameters:
         - name: provinceCode

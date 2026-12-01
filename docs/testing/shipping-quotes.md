@@ -59,7 +59,7 @@ Tạo dữ liệu `.env` trên máy chạy backend; không commit file thật v�
 | `GHN_PAYMENT_TYPE_ID=1` | Bên trả phí GHN: `1` shop/người bán, `2` người nhận; mặc định shop trả trong luồng trả trước |
 | `GHN_REQUIRED_NOTE=KHONGCHOXEMHANG` | Chính sách kiểm hàng: `KHONGCHOXEMHANG`, `CHOXEMHANGKHONGTHU` hoặc `CHOTHUHANG` |
 | `GHN_HTTP_TIMEOUT_MS=1500` | Thời gian tối đa cho một HTTP attempt GHN, luôn bị giới hạn bởi phần deadline tổng còn lại |
-| `GHN_MASTER_DATA_CACHE_TTL_MS=300000` | TTL cache danh mục hợp lệ trong shipment-service, mặc định 5 phút; đặt 0 để không lưu cache |
+| `GHN_MASTER_DATA_CACHE_TTL_MS=86400000` | TTL cache danh mục hợp lệ trong shipment-service, mặc định 24 giờ; đặt 0 để không lưu cache |
 | `SHIPPING_API_TIMEOUT_MS=3000` | Ngân sách tổng cho một thao tác, gồm lookup và preview/retry |
 | `SHIPPING_RETRY_LIMIT=3` | Số retry tối đa sau lần gọi đầu |
 | `SHIPPING_RETRY_BACKOFF_MS=100` | Thời gian chờ ban đầu, tăng theo cấp số nhân trong deadline |
@@ -130,7 +130,7 @@ Lệnh grep cuối không được có kết quả. Kiểm tra thêm diff để 
 
 `SHIPPING_API_TIMEOUT_MS` vẫn là deadline tổng, mặc định 3000ms cho toàn bộ thao tác. Một HTTP attempt GHN có ngân sách `min(GHN_HTTP_TIMEOUT_MS, thời gian còn lại)`, mặc định tối đa 1500ms; không chia trước deadline thành các phần bằng nhau theo số retries. `SHIPPING_RETRY_LIMIT=3` là giới hạn trên của số lần retry sau lần đầu, không bảo đảm một request treo được gọi đủ bốn lần. Call/backoff chỉ tiếp tục khi còn ngân sách. Retry chỉ dành cho lỗi mạng, timeout và HTTP tạm thời; input/token/ShopId sai không được retry. Breaker riêng từng carrier tính failure cuối cùng của một thao tác, không nhân failure theo số retry. Khi breaker mở, yêu cầu tiếp theo trả 503 nhanh mà không gọi carrier.
 
-Chỉ danh mục province và ward đã tải thành công, validate cấu trúc và lọc active/đúng parent mới được cache thành danh sách bất biến trong shipment-service. Cache provinces dùng một key riêng; wards dùng key theo mã tỉnh. TTL mặc định 300000ms được tính từ lúc tải thành công. Hết TTL phải tải mới; lỗi tải/validate không được cache và không fallback sang dữ liệu đã hết hạn. Giá catalog, phí preview và ETA không nằm trong cache này. Gọi TC02/TC03 trước quote có thể làm ấm danh mục dùng lại cho cùng tỉnh khi TTL còn hiệu lực; pickup thuộc tỉnh khác vẫn cần danh mục riêng.
+Chỉ danh mục province và ward đã tải thành công, validate cấu trúc và lọc active/đúng parent mới được cache thành danh sách bất biến trong shipment-service. Cache provinces dùng một key riêng; wards dùng key theo mã tỉnh. TTL mặc định 86400000ms (24 giờ) được tính từ lúc tải thành công. `LocalityWarmUpJob` tải sẵn danh mục khi service khởi động và làm mới ở nền trong 1/4 cuối của TTL, trên thread riêng và không tính vào breaker. Bản cache còn hạn vẫn được trả khi breaker đang mở. Hết TTL phải tải mới; lỗi tải/validate không được cache và không fallback sang dữ liệu đã hết hạn. Giá catalog, phí preview và ETA không nằm trong cache này. Gọi TC02/TC03 trước quote có thể làm ấm danh mục dùng lại cho cùng tỉnh khi TTL còn hiệu lực; pickup thuộc tỉnh khác vẫn cần danh mục riêng.
 
 Sau khi cập nhật source/config cho hai property mới, build lại và khởi động lại shipment-service để dùng code mới. Config Server của dự án đọc native classpath: khi chạy từ JAR, cần build/resource-copy và khởi động lại config-service để phục vụ YAML mới, trừ khi môi trường IDE đã đồng bộ resources tương ứng. Thêm/sửa `.env` không tự nạp lại bean đã chạy. Không tăng deadline tổng tùy ý để che một lỗi đường truyền; ghi đúng cấu hình thực tế khi test.
 
