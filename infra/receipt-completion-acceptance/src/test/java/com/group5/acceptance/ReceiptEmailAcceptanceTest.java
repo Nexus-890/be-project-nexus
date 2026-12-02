@@ -55,7 +55,7 @@ class ReceiptEmailAcceptanceTest {
             assertThat(notification.inbox.messages()).isEmpty();
             assertThat(notification.jdbc.queryForObject("SELECT status::text FROM notification_deliveries", String.class)).isEqualTo("PENDING");
             notification.mail.setPort(notification.inbox.port());
-            notification.jdbc.update("UPDATE notification_deliveries SET next_attempt_at=now()-interval '1 second'");
+            notification.jdbc.update("UPDATE notification_deliveries SET next_attempt_at=now()-interval '1 hour'");
             notification.receive(envelope);
             assertThat(notification.job.runOnce()).isEqualTo(1);
             assertThat(notification.inbox.messages()).hasSize(1);

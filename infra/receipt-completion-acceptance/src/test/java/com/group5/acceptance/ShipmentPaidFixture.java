@@ -94,7 +94,7 @@ final class ShipmentPaidFixture implements AutoCloseable {
     long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class); }
     void runDueWorker() {
         jdbc.update("""
-                UPDATE shipments SET next_tracking_retry_at=now()-interval '1 second'
+                UPDATE shipments SET next_tracking_retry_at=now()-interval '1 hour'
                 WHERE tracking_code IS NULL AND next_tracking_retry_at IS NOT NULL
                 """);
         creations.retryDueTracking();

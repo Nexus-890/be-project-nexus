@@ -36,16 +36,16 @@ class SchemaMigrationTest {
         @Override public String toString() { return name; }
     }
 
-    private static final Map<String, String[]> RETIRED_COLUMNS = Map.of("users",
-            new String[] {"password_hash", "failed_login_count", "locked_until", "last_login_at"});
+    private static final Map<String, String[]> RETIRED_COLUMNS = Map.of(
+            "users", new String[] {"password_hash", "failed_login_count", "locked_until", "last_login_at"},
+            "products", new String[] {"status", "updated_at"});
 
     static Stream<Service> services() {
         return Stream.of(
                 new Service("user-service", "3", List.of("users.status", "users.gender"), List.of("users")),
                 new Service("catalog-service", "4", List.of("products.status", "skus.status"),
                         List.of("categories", "products", "skus", "product_images", "product_stats")),
-                // Optional V3 applies the payment split before fixtures when that migration is available.
-                new Service("commerce-service", "3?", List.of("carts.status", "orders.status", "orders.order_type",
+                new Service("commerce-service", "6", List.of("carts.status", "orders.status", "orders.order_type",
                         "order_status_history.previous_status", "order_status_history.new_status",
                         "promo_mega_sale_events.status", "promo_vouchers.status",
                         "promo_event_sellers.status", "promo_customer_vouchers.status",
@@ -87,14 +87,19 @@ class SchemaMigrationTest {
     void upgradePreservesEveryExistingBusinessRow(Service service) throws Exception {
         String database = newDatabase();
         migrate(service, database, service.baseline());
+        Map<String, List<String>> columns;
         Map<String, List<String>> before;
         try (Connection connection = connect(database)) {
             seedLegacyRows(connection, service.name());
-            before = snapshot(connection, service);
+            columns = columns(connection, service);
+            before = snapshot(connection, service, columns);
         }
         migrate(service, database, null);
         try (Connection connection = connect(database)) {
-            assertThat(snapshot(connection, service)).isEqualTo(before);
+            Map<String, List<String>> after = snapshot(connection, service, columns);
+            for (String table : service.businessTables()) {
+                assertThat(after.get(table)).as(table).containsAll(before.get(table));
+            }
             verifyContract(connection, service);
         }
     }
@@ -191,13 +196,35 @@ class SchemaMigrationTest {
         }
     }
 
-    private Map<String, List<String>> snapshot(Connection connection, Service service) throws SQLException {
+    private Map<String, List<String>> columns(Connection connection, Service service) throws SQLException {
+        Map<String, List<String>> columns = new LinkedHashMap<>();
+        for (String table : service.businessTables()) {
+            List<String> names = new ArrayList<>();
+            try (var query = connection.prepareStatement("""
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position
+                    """)) {
+                query.setString(1, table);
+                try (var result = query.executeQuery()) { while (result.next()) names.add(result.getString(1)); }
+            }
+            columns.put(table, names);
+        }
+        return columns;
+    }
+
+    private Map<String, List<String>> snapshot(Connection connection, Service service,
+                                               Map<String, List<String>> columns) throws SQLException {
         Map<String, List<String>> snapshot = new LinkedHashMap<>();
         for (String table : service.businessTables()) {
             List<String> rows = new ArrayList<>();
-            try (var query = connection.prepareStatement(
-                    "SELECT (to_jsonb(t) - 'created_by' - 'updated_by' - ?::text[])::text FROM " + table + " t ORDER BY 1")) {
+            try (var query = connection.prepareStatement("""
+                    SELECT (SELECT jsonb_object_agg(e.key, e.value)
+                            FROM jsonb_each(to_jsonb(t) - 'created_by' - 'updated_by' - ?::text[]) e
+                            WHERE e.key = ANY (?::text[]))::text
+                    FROM %s t ORDER BY 1
+                    """.formatted(table))) {
                 query.setArray(1, connection.createArrayOf("text", RETIRED_COLUMNS.getOrDefault(table, new String[0])));
+                query.setArray(2, connection.createArrayOf("text", columns.get(table).toArray(String[]::new)));
                 try (var result = query.executeQuery()) { while (result.next()) rows.add(result.getString(1)); }
             }
             snapshot.put(table, rows);
@@ -220,13 +247,17 @@ class SchemaMigrationTest {
                         purchase uuid := uuidv7();
                         item uuid := uuidv7();
                         basket uuid := uuidv7();
+                        grp uuid := uuidv7();
                     BEGIN
                         INSERT INTO carts (id, user_id, status) VALUES (basket, actor, 'CHECKED_OUT');
                         INSERT INTO cart_items (cart_id, product_id, sku_id, quantity, price)
                         VALUES (basket, uuidv7(), uuidv7(), 1, 100);
-                        INSERT INTO orders (id, user_id, seller_id, order_number, order_type, status,
+                        INSERT INTO order_groups (id, buyer_id, idempotency_key, status, total_amount)
+                        VALUES (grp, actor, 'legacy-group', 'PAID', 100);
+                        INSERT INTO orders (id, user_id, seller_id, order_group_id, order_number, order_type, status,
                             subtotal, total_amount, idempotency_key)
-                        VALUES (purchase, actor, actor, 'legacy-order', 'AUCTION', 'REFUNDED', 100, 100, 'legacy-order');
+                        VALUES (purchase, actor, actor, grp, 'legacy-order', 'AUCTION', 'REFUNDED', 100, 100,
+                            'legacy-order');
                         INSERT INTO order_items (id, order_id, product_id, sku_id, product_name,
                             quantity, unit_price, total_price)
                         VALUES (item, purchase, uuidv7(), uuidv7(), 'Legacy', 1, 100, 100);

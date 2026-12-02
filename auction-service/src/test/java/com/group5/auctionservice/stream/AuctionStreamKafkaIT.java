@@ -67,6 +67,7 @@ import static org.awaitility.Awaitility.await;
         "nexus.auction.scheduler.enabled=false", "nexus.outbox.relay.enabled=true",
         "nexus.outbox.relay.fixed-delay=50", "nexus.outbox.relay.initial-delay=50",
         "nexus.auction.stream.max-connections=1", "nexus.auction.stream.group-id=auction-stream-it-first",
+        "nexus.auction.reputation-enforcement-enabled=false",
         "nexus.security.jwt.issuer=http://localhost:18080/realms/nexus",
         "nexus.security.jwt.jwk-set-uri=http://127.0.0.1:1/certs"
 })
@@ -129,6 +130,7 @@ class AuctionStreamKafkaIT {
                 "--nexus.outbox.relay.enabled=true", "--nexus.outbox.relay.fixed-delay=50",
                 "--nexus.outbox.relay.initial-delay=50", "--nexus.auction.stream.max-connections=1",
                 "--nexus.auction.stream.group-id=auction-stream-it-second",
+                "--nexus.auction.reputation-enforcement-enabled=false",
                 "--nexus.security.jwt.issuer=http://localhost:18080/realms/nexus",
                 "--nexus.security.jwt.jwk-set-uri=http://127.0.0.1:1/certs");
         secondPort = ((ServletWebServerApplicationContext) second).getWebServer().getPort();

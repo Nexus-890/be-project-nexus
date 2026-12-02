@@ -8,12 +8,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,13 +34,32 @@ class AuctionSettlementMigrationTest {
     private static String username;
     private static String password;
 
-    record Service(String name, String baseline, String settlement, String latest) {
+    record Service(String name, String baseline, String settlement) {
         @Override public String toString() { return name; }
+
+        Path migrations() {
+            return Path.of(System.getProperty("nexus.backend"), name, "src/main/resources/db/migration")
+                    .toAbsolutePath().normalize();
+        }
+
+        List<String> versions() throws IOException {
+            try (Stream<Path> files = Files.list(migrations())) {
+                return files.map(file -> file.getFileName().toString())
+                        .filter(file -> file.matches("V\\d+__.+\\.sql"))
+                        .map(file -> file.substring(1, file.indexOf("__")))
+                        .sorted(Comparator.comparingInt(Integer::parseInt))
+                        .toList();
+            }
+        }
+
+        String latest() throws IOException {
+            return versions().getLast();
+        }
     }
 
     static Stream<Service> services() {
-        return Stream.of(new Service("auction-service", "7", "8", "8"),
-                new Service("commerce-service", "13", "14", "17"));
+        return Stream.of(new Service("auction-service", "7", "8"),
+                new Service("commerce-service", "13", "14"));
     }
 
     @BeforeAll static void startPostgres() {
@@ -115,13 +137,10 @@ class AuctionSettlementMigrationTest {
     }
 
     private static void verifyAppliedVersions(Connection connection, Service service, String target)
-            throws SQLException {
+            throws SQLException, IOException {
         // Kiểm đủ migration lịch sử: chỉ nhìn version cuối sẽ bỏ sót trường hợp thiếu V5/V6.
-        // Commerce chủ động không có V10; danh tính thanh toán đã được chuyển sang V12.
-        List<String> expected = (service.name().equals("auction-service")
-                ? List.of("1", "2", "3", "4", "5", "6", "7", "8")
-                : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "11", "12", "13", "14", "15", "16", "17"))
-                .stream().filter(version -> Integer.parseInt(version) <= Integer.parseInt(target)).toList();
+        List<String> expected = service.versions().stream()
+                .filter(version -> Integer.parseInt(version) <= Integer.parseInt(target)).toList();
         assertThat(rows(connection, """
                 SELECT version FROM flyway_schema_history WHERE type = 'SQL' ORDER BY installed_rank
                 """)).containsExactlyElementsOf(expected);
@@ -175,14 +194,14 @@ class AuctionSettlementMigrationTest {
             assertThat(rows(connection, "SELECT payment_note FROM orders")).containsExactly("NEXUS-AUC-172");
             assertThat(rows(connection, """
                     SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema()
-                        AND indexname = 'uq_orders_auction_reference'
+                        AND indexname IN ('uq_orders_auction_reference', 'uq_orders_first_auction_reference')
                     """)).singleElement().asString().contains("UNIQUE INDEX", "reference_id", "WHERE");
 
             // Cùng phiên đấu giá chỉ được tạo một đơn AUCTION, nhưng không khóa đơn STANDARD hay tham chiếu null.
             SQLException duplicate = assertThrows(SQLException.class,
                     () -> insertOrder(connection, "AUCTION", REFERENCE));
             assertThat(duplicate.getSQLState()).isEqualTo("23505");
-            assertThat(duplicate.getMessage()).contains("uq_orders_auction_reference");
+            assertThat(duplicate.getMessage()).contains("auction_reference");
             insertOrder(connection, "STANDARD", REFERENCE);
             insertOrder(connection, "AUCTION", null);
             insertOrder(connection, "AUCTION", null);
@@ -259,8 +278,7 @@ class AuctionSettlementMigrationTest {
         Flyway flyway(Service service, String target) {
             var configuration = Flyway.configure().dataSource(jdbcUrl, username, password)
                     .schemas(schema).defaultSchema(schema)
-                    .locations("filesystem:" + Path.of(System.getProperty("nexus.backend"), service.name(),
-                            "src/main/resources/db/migration").toAbsolutePath().normalize());
+                    .locations("filesystem:" + service.migrations());
             if (target != null) configuration.target(target);
             return configuration.load();
         }

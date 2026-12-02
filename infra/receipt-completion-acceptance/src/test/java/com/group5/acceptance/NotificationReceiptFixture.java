@@ -9,6 +9,7 @@ import com.group5.notificationservice.eventlog.EventLogRecorder;
 import com.group5.notificationservice.notification.DomainEventConsumer;
 import com.group5.notificationservice.notification.Notification;
 import com.group5.notificationservice.notification.NotificationRepository;
+import com.group5.notificationservice.preference.NotificationPreferenceService;
 import com.group5.notificationservice.shared.config.DeliveryProperties;
 import jakarta.persistence.EntityManagerFactory;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -65,7 +66,8 @@ public final class NotificationReceiptFixture implements AutoCloseable {
     @EnableJpaAuditing(auditorAwareRef = "auditor")
     @EnableJpaRepositories(basePackageClasses = NotificationRepository.class)
     @Import({DomainEventConsumer.class, EmailChannel.class, DeliveryRepository.class, DeliveryService.class,
-            DeliveryEventRecorder.class, EventLogRecorder.class, RetryPolicy.class, EmailSender.class, DeliveryRetryJob.class})
+            DeliveryEventRecorder.class, EventLogRecorder.class, RetryPolicy.class, EmailSender.class, DeliveryRetryJob.class,
+            NotificationPreferenceService.class})
     static class Config {
         @Bean DataSource dataSource() { return AcceptanceDatabase.create("notification-service"); }
         @Bean JdbcTemplate jdbcTemplate(DataSource source) { return new JdbcTemplate(source); }

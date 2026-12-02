@@ -342,7 +342,7 @@ class SecurityConfigTest {
     }
 
     @Test
-    void administrativeDeliveryReadsRequireAdminRoleRatherThanRecipientPrivilege() {
+    void administrativeDeliveryReadsRequireAdminOrSupportRoleRatherThanRecipientPrivilege() {
         String buyer = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("privileges", List.of("NOTIFICATION.VIEW"))
                 .claim("roles", List.of("BUYER")));
         String support = "Bearer " + token(SIGNING_KEY, claims -> claims.claim("roles", List.of("SUPPORT_STAFF")));
@@ -350,11 +350,11 @@ class SecurityConfigTest {
         for (String path : List.of("/api/v1/notifications/deliveries", "/api/v1/notifications/deliveries/" + ID)) {
             client.get().uri(path).exchange().expectStatus().isUnauthorized();
             client.get().uri(path).header(HttpHeaders.AUTHORIZATION, buyer).exchange().expectStatus().isForbidden();
-            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, support).exchange().expectStatus().isForbidden();
         }
         assertThat(SERVICE_LOG).isEmpty();
         for (String path : List.of("/api/v1/notifications/deliveries", "/api/v1/notifications/deliveries/" + ID)) {
             client.get().uri(path).header(HttpHeaders.AUTHORIZATION, admin).exchange().expectStatus().isOk();
+            client.get().uri(path).header(HttpHeaders.AUTHORIZATION, support).exchange().expectStatus().isOk();
         }
     }
 

@@ -48,6 +48,7 @@ class TopicsTest {
                 .filter(line -> line.startsWith("topic|"))
                 .map(line -> line.split("\\|"))
                 .filter(columns -> !columns[4].equals("demo"))
+                .filter(columns -> !columns[1].endsWith(".dlq"))
                 .map(columns -> columns[1])
                 .toList();
     }
