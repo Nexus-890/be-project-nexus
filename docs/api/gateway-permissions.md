@@ -109,6 +109,7 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/users/me/addresses/{id}/default` | POST | PROFILE.UPDATE | #210 / #265 — Own address book |
 | `/api/v1/users` | GET | USER.LIST | #76 — Admin user list and user by id                    |
 | `/api/v1/users` | POST | USER.CREATE | #211 — service also requires ADMIN |
+| `/api/v1/users/{id}` | GET | USER.VIEW | Single user by id for back-office lookups such as promotion registrations; ADMIN and SUPPORT_STAFF hold USER.VIEW |
 | `/api/v1/users/{id}` | PUT | USER.UPDATE | #211 — ADMIN or SUPPORT_STAFF |
 | `/api/v1/users/{id}` | DELETE | USER.DELETE | #211 — service also requires ADMIN |
 | `/api/v1/users/{id}/password` | PUT | USER.CHANGE_PASSWORD | #211 — service also requires ADMIN |

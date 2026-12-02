@@ -170,6 +170,9 @@ nexus:
       - method: POST
         path: /api/v1/users
         privilege: USER.CREATE
+      - method: GET
+        path: /api/v1/users/{id}
+        privilege: USER.VIEW
       - method: PUT
         path: /api/v1/users/{id}
         privilege: USER.UPDATE
