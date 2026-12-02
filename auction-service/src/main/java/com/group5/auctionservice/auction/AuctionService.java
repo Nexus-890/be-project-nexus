@@ -1,6 +1,7 @@
 package com.group5.auctionservice.auction;
 
 import com.group5.auctionservice.auction.dto.AuctionResponse;
+import com.group5.auctionservice.auction.dto.AuctionStatusChangeResponse;
 import com.group5.auctionservice.auction.dto.CreateAuctionRequest;
 import com.group5.auctionservice.auction.dto.UpdateAuctionRequest;
 import com.group5.auctionservice.auction.dto.CancelAuctionRequest;
@@ -27,6 +28,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -37,6 +39,7 @@ public class AuctionService {
     private static final UUID SYSTEM_ACTOR = new UUID(0, 0);
 
     private final AuctionRepository auctions;
+    private final AuctionStatusHistory statusHistory;
     private final AuctionProperties properties;
     private final Clock clock;
     private final AuctionStateMachine stateMachine;
@@ -78,6 +81,14 @@ public class AuctionService {
         return auctions.findByIdAndDeletedAtIsNull(id)
                 .map(AuctionResponse::from)
                 .orElseThrow(() -> new DomainException(AuctionErrorCode.AUCTION_NOT_FOUND));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AuctionStatusChangeResponse> manageStatusHistory(UUID id) {
+        if (auctions.findByIdAndDeletedAtIsNull(id).isEmpty()) {
+            throw new DomainException(AuctionErrorCode.AUCTION_NOT_FOUND);
+        }
+        return statusHistory.find(id);
     }
 
     @Transactional(readOnly = true)
@@ -188,7 +199,7 @@ public class AuctionService {
         if (!admin && auctions.hasValidBids(id)) {
             throw new DomainException(AuctionErrorCode.AUCTION_HAS_BIDS);
         }
-        stateMachine.cancel(auction, actor);
+        stateMachine.cancel(auction, actor, request.reason().strip());
         publishCancellation(auction, admin ? "ADMIN" : "SELLER", actor.id(), request.reason().strip());
         return AuctionResponse.from(auction);
     }
@@ -244,7 +255,7 @@ public class AuctionService {
             throw new DomainException(AuctionErrorCode.AUCTION_ILLEGAL_TRANSITION, "The auction end time has passed");
         }
         reputation.requireEligible(seller.id(), EligibilityAction.SELL);
-        stateMachine.transition(auction, AuctionStatus.SCHEDULED);
+        stateMachine.transition(auction, AuctionStatus.SCHEDULED, seller.id());
         return AuctionResponse.from(auction);
     }
 }

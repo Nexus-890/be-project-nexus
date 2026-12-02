@@ -8,7 +8,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -60,6 +62,42 @@ class AuctionStateMachineTest {
         ReflectionTestUtils.setField(auction, "sellerId", seller.id());
         machine.cancel(auction, seller);
         assertThat(auction.getStatus()).isEqualTo(CANCELLED);
+    }
+
+    @Test
+    void recordsEachAppliedTransitionWithActorAndReasonButNotRejectedOnes() {
+        List<String> recorded = new ArrayList<>();
+        var recording = new AuctionStateMachine((id, from, to, actor, reason) ->
+                recorded.add(id + ":" + from + ">" + to + ":" + actor + ":" + reason));
+        var auction = new Auction();
+        UUID id = UUID.randomUUID();
+        var seller = new CurrentUser(UUID.randomUUID(), Set.of("SELLER"), Set.of());
+        ReflectionTestUtils.setField(auction, "id", id);
+        ReflectionTestUtils.setField(auction, "sellerId", seller.id());
+
+        recording.transition(auction, SCHEDULED, seller.id());
+        recording.transition(auction, ACTIVE);
+        assertThatExceptionOfType(DomainException.class).isThrownBy(() -> recording.transition(auction, WON));
+        recording.cancel(auction, ADMIN, "Counterfeit listing");
+
+        assertThat(recorded).containsExactly(
+                id + ":CREATED>SCHEDULED:" + seller.id() + ":null",
+                id + ":SCHEDULED>ACTIVE:null:null",
+                id + ":ACTIVE>CANCELLED:" + ADMIN.id() + ":Counterfeit listing");
+    }
+
+    @Test
+    void systemCancellationsRecordTheirReason() {
+        List<String> reasons = new ArrayList<>();
+        var recording = new AuctionStateMachine((id, from, to, actor, reason) -> reasons.add(actor + ":" + reason));
+        var unscheduled = new Auction();
+        var noStock = new Auction();
+        ReflectionTestUtils.setField(noStock, "status", ACTIVE);
+
+        recording.cancelUnscheduled(unscheduled);
+        recording.cancelForUnavailableStock(noStock);
+
+        assertThat(reasons).containsExactly("null:NOT_SCHEDULED", "null:STOCK_UNAVAILABLE");
     }
 
     private static Stream<Arguments> statusPairs() {

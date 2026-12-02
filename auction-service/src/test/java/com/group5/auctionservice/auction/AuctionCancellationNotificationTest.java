@@ -176,7 +176,7 @@ class AuctionCancellationNotificationTest {
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses = {AuctionRepository.class, BidRepository.class})
-    @Import({AuctionService.class, AuctionStateMachine.class})
+    @Import({AuctionService.class, AuctionStateMachine.class, AuctionStatusHistory.class})
     static class Config {
         @Bean DataSource dataSource() {
             String url = System.getProperty("notification.events.test.jdbc-url");
@@ -207,6 +207,7 @@ class AuctionCancellationNotificationTest {
         }
 
         @Bean PlatformTransactionManager transactionManager(EntityManagerFactory factory) { return new JpaTransactionManager(factory); }
+        @Bean JdbcTemplate jdbcTemplate(DataSource source) { return new JdbcTemplate(source); }
         @Bean AuctionProperties properties() { return new AuctionProperties(); }
         // Hủy chỉ dùng dữ liệu local; các dependency tạo auction không được gọi trong test này.
         @Bean AuctionCatalog catalog() { return mock(AuctionCatalog.class); }

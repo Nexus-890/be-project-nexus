@@ -484,6 +484,9 @@ nexus:
         path: /api/v1/auctions/manage/{id}/state
         privilege: AUCTION.VIEW
       - method: GET
+        path: /api/v1/auctions/manage/{id}/status-history
+        privilege: AUCTION.VIEW
+      - method: GET
         path: /api/v1/auctions/manage/{id}/bids
         privilege: AUCTION.VIEW_BID_HISTORY
       - method: GET

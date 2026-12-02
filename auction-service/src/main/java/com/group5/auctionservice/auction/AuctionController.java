@@ -1,6 +1,7 @@
 package com.group5.auctionservice.auction;
 
 import com.group5.auctionservice.auction.dto.AuctionResponse;
+import com.group5.auctionservice.auction.dto.AuctionStatusChangeResponse;
 import com.group5.auctionservice.auction.dto.AuctionStateResponse;
 import com.group5.auctionservice.auction.dto.CreateAuctionRequest;
 import com.group5.auctionservice.auction.dto.UpdateAuctionRequest;
@@ -68,6 +69,12 @@ public class AuctionController {
     @PreAuthorize("hasAnyRole('ADMIN','SUPPORT_STAFF') and hasAuthority('AUCTION.VIEW')")
     public ApiResponse<AuctionStateResponse> manageState(@PathVariable UUID id) {
         return ApiResponse.of(auctionState.getManaged(id));
+    }
+
+    @GetMapping("/manage/{id}/status-history")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT_STAFF') and hasAuthority('AUCTION.VIEW')")
+    public ApiResponse<List<AuctionStatusChangeResponse>> manageStatusHistory(@PathVariable UUID id) {
+        return ApiResponse.list(auctions.manageStatusHistory(id));
     }
 
     @GetMapping("/{id}")

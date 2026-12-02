@@ -249,6 +249,7 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/auctions/manage` | GET | AUCTION.LIST | #260 — Back-office list of every status and visibility; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/auctions/manage/{id}` | GET | AUCTION.VIEW | #260 — Back-office read of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/auctions/manage/{id}/state` | GET | AUCTION.VIEW | #260 — Uncached live state of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
+| `/api/v1/auctions/manage/{id}/status-history` | GET | AUCTION.VIEW | Status timeline of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/auctions/manage/{id}/bids` | GET | AUCTION.VIEW_BID_HISTORY | #260 — Masked bid history of any non-deleted auction; service additionally requires ADMIN or SUPPORT_STAFF |
 | `/api/v1/bids/mine` | GET | AUCTION.VIEW_BID_HISTORY | #198; nullable orderId/paymentDueAt/finalPrice are visible only to the recorded winner in WON/SETTLED/PAYMENT_TIMEOUT |
 | `/api/v1/auctions/{id}` | PUT | AUCTION.UPDATE | #197/#260 — SELLER owner or any ADMIN, CREATED/SCHEDULED before startAt |

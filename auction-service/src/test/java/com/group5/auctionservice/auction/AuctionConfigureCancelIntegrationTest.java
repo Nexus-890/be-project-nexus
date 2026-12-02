@@ -88,6 +88,7 @@ class AuctionConfigureCancelIntegrationTest {
         when(decoder.decode("admin-no-update")).thenReturn(token("admin-no-update", ADMIN, "ADMIN", "AUCTION.ADMIN_CANCEL"));
         jdbc.update("DELETE FROM outbox");
         jdbc.update("DELETE FROM bids");
+        jdbc.update("DELETE FROM auction_status_history");
         jdbc.update("DELETE FROM auctions");
         id = jdbc.queryForObject("""
                 INSERT INTO auctions(product_id, sku_id, seller_id, title, starting_price, bid_increment,
