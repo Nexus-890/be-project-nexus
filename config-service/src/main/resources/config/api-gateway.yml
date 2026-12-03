@@ -351,6 +351,15 @@ nexus:
       - method: GET
         path: /api/v1/refunds/{id}/evidence/{evidenceId}
         privilege: ORDER.REFUND
+      - method: GET
+        path: /api/v1/refunds/{id}/transfer-qr
+        privilege: ORDER.REFUND
+      - method: GET
+        path: /api/v1/payments/refund-account/me
+        privilege: PROFILE.VIEW
+      - method: PUT
+        path: /api/v1/payments/refund-account/me
+        privilege: PROFILE.UPDATE
       - method: POST
         path: /api/v1/shipping/quotes
         privilege: SHIPPING.QUOTE

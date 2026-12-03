@@ -6,6 +6,7 @@ import com.group5.paymentservice.payment.dto.request.RefundRequest;
 import com.group5.paymentservice.payment.dto.response.RefundResult;
 import com.group5.paymentservice.payment.dto.response.RefundView;
 import com.group5.paymentservice.payment.service.RefundEvidenceService;
+import com.group5.paymentservice.payment.service.RefundRecipientService;
 import com.group5.paymentservice.payment.service.RefundService;
 import com.group5.common_core.model.ProtocolResponse;
 import org.springframework.http.HttpHeaders;
@@ -34,10 +35,12 @@ import java.util.UUID;
 public class RefundController {
     private final RefundService refunds;
     private final RefundEvidenceService evidence;
+    private final RefundRecipientService recipients;
 
-    public RefundController(RefundService refunds, RefundEvidenceService evidence) {
+    public RefundController(RefundService refunds, RefundEvidenceService evidence, RefundRecipientService recipients) {
         this.refunds = refunds;
         this.evidence = evidence;
+        this.recipients = recipients;
     }
 
     // CHỈ ADMIN/SUPPORT CÓ ORDER.REFUND; GỬI LẠI CÙNG Idempotency-Key + CÙNG BODY -> TRẢ ĐÚNG REFUND CŨ
@@ -53,21 +56,32 @@ public class RefundController {
     @GetMapping
     @PreAuthorize("hasAuthority('ORDER.REFUND')")
     public ApiResponse<List<RefundView>> list(@RequestParam UUID orderId) {
-        return ApiResponse.list(evidence.withEvidence(refunds.list(orderId)));
+        return ApiResponse.list(recipients.withRecipients(evidence.withEvidence(refunds.list(orderId))));
     }
 
     // SUPPORT BẤM SAU KHI ĐÃ CHUYỂN KHOẢN TAY CHO BUYER; BẤM LẠI KHÔNG TẠO THÊM GIAO DỊCH HAY EVENT
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAuthority('ORDER.REFUND')")
     public ApiResponse<RefundView> complete(CurrentUser user, @PathVariable UUID id) {
-        return ApiResponse.of(evidence.withEvidence(refunds.complete(user, id)));
+        return ApiResponse.of(recipients.withRecipient(evidence.withEvidence(refunds.complete(user, id))));
     }
 
     @PostMapping(value = "/{id}/evidence", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('ORDER.REFUND')")
     public ApiResponse<RefundView> uploadEvidence(CurrentUser user, @PathVariable UUID id,
             @RequestParam String bankReference, @RequestPart("file") MultipartFile file) {
-        return ApiResponse.of(evidence.upload(user, id, bankReference, file));
+        return ApiResponse.of(recipients.withRecipient(evidence.upload(user, id, bankReference, file)));
+    }
+
+    @GetMapping(value = "/{id}/transfer-qr", produces = MediaType.IMAGE_PNG_VALUE)
+    @PreAuthorize("hasAuthority('ORDER.REFUND')")
+    @ProtocolResponse("Refund transfer VietQR is a PNG image")
+    public ResponseEntity<byte[]> transferQr(@PathVariable UUID id) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_PNG)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, private")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(recipients.transferQr(id));
     }
 
     @GetMapping("/{id}/evidence/{evidenceId}")

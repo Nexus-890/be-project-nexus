@@ -16,9 +16,15 @@ public record RefundView(
         String reason,
         OffsetDateTime requestedAt,
         OffsetDateTime completedAt,
-        List<RefundEvidenceView> evidence) {
+        List<RefundEvidenceView> evidence,
+        RefundRecipientView recipient) {
     public RefundView withEvidence(List<RefundEvidenceView> files) {
         return new RefundView(refundId, orderId, amount, currency, status, reason, requestedAt, completedAt,
-                List.copyOf(files));
+                List.copyOf(files), recipient);
+    }
+
+    public RefundView withRecipient(RefundRecipientView account) {
+        return new RefundView(refundId, orderId, amount, currency, status, reason, requestedAt, completedAt,
+                evidence, account);
     }
 }

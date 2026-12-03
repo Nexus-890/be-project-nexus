@@ -34,6 +34,9 @@ public enum PaymentErrorCode implements ErrorCode {
             HttpStatus.BAD_REQUEST, "A bank transaction reference of at most 100 characters is required"),
     REFUND_EVIDENCE_LIMIT(HttpStatus.CONFLICT, "A refund keeps at most 3 evidence files"),
     REFUND_COMPLETED(HttpStatus.CONFLICT, "Refund is already completed; evidence can no longer change"),
+    REFUND_ACCOUNT_INVALID(HttpStatus.BAD_REQUEST, "Refund bank account details are invalid"),
+    REFUND_RECIPIENT_MISSING(
+            HttpStatus.CONFLICT, "The buyer has not added a refund bank account yet"),
     SELLER_BANK_ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "Seller bank account is not available"),
     SELLER_BANK_ACCOUNT_INVALID(HttpStatus.BAD_REQUEST, "Seller bank account details are invalid"),
     SELLER_BANK_ACCOUNT_CONFLICT(

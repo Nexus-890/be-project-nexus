@@ -215,6 +215,9 @@ neither merge nor the existing inventory stub proves stock availability.
 | `/api/v1/refunds/{id}/complete` | POST | ORDER.REFUND | #247 — payment-service; manual transfer confirmation enforced downstream |
 | `/api/v1/refunds/{id}/evidence` | POST | ORDER.REFUND | Refund evidence — private transfer proof with bank reference; at most 3 files while REQUESTED |
 | `/api/v1/refunds/{id}/evidence/{evidenceId}` | GET | ORDER.REFUND | Refund evidence — private bytes of one stored proof |
+| `/api/v1/refunds/{id}/transfer-qr` | GET | ORDER.REFUND | Refund recipient — VietQR PNG for an open refund to the buyer's refund account |
+| `/api/v1/payments/refund-account/me` | GET | PROFILE.VIEW | Refund recipient — own refund bank account, masked |
+| `/api/v1/payments/refund-account/me` | PUT | PROFILE.UPDATE | Refund recipient — save or replace own refund bank account |
 | `/api/v1/shipping/quotes` | POST | SHIPPING.QUOTE | #201 — shipment-service |
 | `/api/v1/carriers` | GET | SHIPPING.QUOTE | #201 — shipment-service; SHP-11 |
 | `/api/v1/carriers/performance` | GET | SHIPPING.VIEW_SHIPMENT | Carrier performance — shipment-service; ADMIN or SUPPORT_STAFF downstream; success rate and average delivery time per carrier for shipments created in [from, to) |
@@ -563,6 +566,9 @@ These older drafts add no public method/path pairs to the active table above.
 | POST | `/api/v1/refunds/{id}/complete` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Needs at least one evidence file; records one manual REFUND transaction; repeating returns the completed refund | #247 |
 | POST | `/api/v1/refunds/{id}/evidence` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | JPEG, PNG or PDF up to 10 MiB with a bank reference; same file again returns the stored refund; at most 3 files; closed after completion | Refund evidence |
 | GET | `/api/v1/refunds/{id}/evidence/{evidenceId}` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Private evidence bytes, no-store | Refund evidence |
+| GET | `/api/v1/refunds/{id}/transfer-qr` | ADMIN, SUPPORT_STAFF | ORDER.REFUND | ORDER.REFUND | Open refund with a recipient; PNG, no-store | Refund recipient |
+| GET | `/api/v1/payments/refund-account/me` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | PROFILE.VIEW | PROFILE.VIEW | Own account only, last four digits | Refund recipient |
+| PUT | `/api/v1/payments/refund-account/me` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | PROFILE.UPDATE | PROFILE.UPDATE | Own account only; open refunds without a receipt follow it | Refund recipient |
 | GET | `/api/v1/notifications` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Own notifications only, including for ADMIN | #108 |
 | GET | `/api/v1/notifications/unread-count` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Count own unread notifications only | #108 |
 | PATCH | `/api/v1/notifications/{id}/read` | ADMIN, SELLER, BUYER, SUPPORT_STAFF | NOTIFICATION.VIEW | NOTIFICATION.VIEW | Own notification only; other caller returns 403 | #109 |

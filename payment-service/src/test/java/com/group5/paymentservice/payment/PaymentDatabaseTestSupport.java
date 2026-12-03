@@ -31,6 +31,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
             "nexus.payment.sepay.account-name=DO VAN A",
             "nexus.payment.sepay.vietqr-template=compact",
             "nexus.payment.sepay.webhook.secret=unit-test-only-webhook-secret",
+            "nexus.payout.account-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
             "nexus.security.public-endpoints[0].method=POST",
             "nexus.security.public-endpoints[0].path=/api/v1/webhooks/sepay",
             "nexus.security.jwt.issuer=user-service",

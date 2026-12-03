@@ -16,6 +16,7 @@ import javax.crypto.spec.SecretKeySpec;
 public class BankAccountCipher {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] AAD = "nexus:seller-bank:v1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] REFUND_AAD = "nexus:buyer-refund-bank:v1".getBytes(StandardCharsets.US_ASCII);
     private final String configuredKey;
 
     public BankAccountCipher(
@@ -25,12 +26,28 @@ public class BankAccountCipher {
 
     // Mỗi lần mã hóa có nonce riêng; lưu dạng v1:base64(nonce || ciphertext || tag) để đọc lại đúng phiên bản.
     public String encrypt(String accountNumber) {
+        return encrypt(accountNumber, AAD);
+    }
+
+    public String encryptRefundAccount(String accountNumber) {
+        return encrypt(accountNumber, REFUND_AAD);
+    }
+
+    public String decrypt(String envelope) {
+        return decrypt(envelope, AAD);
+    }
+
+    public String decryptRefundAccount(String envelope) {
+        return decrypt(envelope, REFUND_AAD);
+    }
+
+    private String encrypt(String accountNumber, byte[] aad) {
         byte[] nonce = new byte[12];
         RANDOM.nextBytes(nonce);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key(), new GCMParameterSpec(128, nonce));
-            cipher.updateAAD(AAD);
+            cipher.updateAAD(aad);
             byte[] ciphertext = cipher.doFinal(accountNumber.getBytes(StandardCharsets.US_ASCII));
             byte[] envelope = Arrays.copyOf(nonce, nonce.length + ciphertext.length);
             System.arraycopy(ciphertext, 0, envelope, nonce.length, ciphertext.length);
@@ -41,14 +58,14 @@ public class BankAccountCipher {
     }
 
     // GCM xác thực ciphertext trước khi trả số tài khoản, dữ liệu bị sửa sẽ bị từ chối.
-    public String decrypt(String envelope) {
+    private String decrypt(String envelope, byte[] aad) {
         try {
             if (envelope == null || !envelope.startsWith("v1:")) throw new IllegalArgumentException();
             byte[] bytes = Base64.getDecoder().decode(envelope.substring(3));
             if (bytes.length < 29) throw new IllegalArgumentException();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, bytes, 0, 12));
-            cipher.updateAAD(AAD);
+            cipher.updateAAD(aad);
             return new String(cipher.doFinal(bytes, 12, bytes.length - 12), StandardCharsets.US_ASCII);
         } catch (GeneralSecurityException | IllegalArgumentException failure) {
             throw new IllegalStateException("Bank-account ciphertext could not be authenticated");

@@ -604,6 +604,96 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/refunds/{id}/transfer-qr:
+    get:
+      tags: [Refunds]
+      operationId: getRefundTransferQr
+      summary: VietQR for transferring an open refund to the buyer's refund account
+      security:
+        - bearerAuth: []
+      x-actor-roles: [ADMIN, SUPPORT_STAFF]
+      x-required-privileges: [ORDER.REFUND]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: NAPAS account-transfer QR for the refund amount, reference NEXUS RF plus the refund id prefix
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '404':
+          description: Unknown refund (PAYMENT_REFUND_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Refund already completed (PAYMENT_REFUND_COMPLETED) or the buyer has no refund account (PAYMENT_REFUND_RECIPIENT_MISSING)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/payments/refund-account/me:
+    get:
+      tags: [RefundAccounts]
+      operationId: getOwnRefundAccount
+      summary: The signed-in buyer's refund bank account, masked; data is null when none is saved
+      security:
+        - bearerAuth: []
+      x-required-privileges: [PROFILE.VIEW]
+      x-ownership: JWT subject only.
+      responses:
+        '200':
+          description: Masked refund account or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundAccountApiResponse'
+        '401':
+          description: Authentication is required (UNAUTHENTICATED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags: [RefundAccounts]
+      operationId: saveOwnRefundAccount
+      summary: Save or replace the signed-in buyer's refund bank account
+      description: Open refunds without a transfer receipt follow the new account; a refund whose receipt is uploaded keeps the account it was paid to.
+      security:
+        - bearerAuth: []
+      x-required-privileges: [PROFILE.UPDATE]
+      x-ownership: JWT subject only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundAccountRequest'
+      responses:
+        '200':
+          description: Saved account, masked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundAccountApiResponse'
+        '400':
+          description: Bank is not a supported NAPAS transfer bank, or the number or holder name is invalid (PAYMENT_REFUND_ACCOUNT_INVALID)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Authentication is required (UNAUTHENTICATED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/refunds/{id}/evidence/{evidenceId}:
     get:
       tags: [Refunds]
@@ -2639,7 +2729,7 @@ components:
       enum: [REQUESTED, COMPLETED]
     Refund:
       type: object
-      required: [refundId, orderId, amount, currency, status, reason, requestedAt, completedAt, evidence]
+      required: [refundId, orderId, amount, currency, status, reason, requestedAt, completedAt, evidence, recipient]
       properties:
         refundId:
           type: string
@@ -2669,6 +2759,68 @@ components:
           maxItems: 3
           items:
             $ref: '#/components/schemas/RefundEvidence'
+        recipient:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RefundRecipient'
+    RefundRecipient:
+      type: object
+      description: Masked account the refund goes to. locked is true once a transfer receipt fixed the account.
+      required: [bankCode, accountLast4, accountHolderName, locked]
+      properties:
+        bankCode:
+          type: string
+          pattern: '^[0-9]{6}$'
+        accountLast4:
+          type: string
+          pattern: '^[0-9]{4}$'
+        accountHolderName:
+          type: string
+        locked:
+          type: boolean
+    RefundAccount:
+      type: object
+      required: [bankCode, accountLast4, accountHolderName, updatedAt]
+      properties:
+        bankCode:
+          type: string
+          pattern: '^[0-9]{6}$'
+        accountLast4:
+          type: string
+          pattern: '^[0-9]{4}$'
+        accountHolderName:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    RefundAccountRequest:
+      type: object
+      required: [bankCode, accountNumber, accountHolderName]
+      properties:
+        bankCode:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: NAPAS BIN of a bank that supports account transfers
+        accountNumber:
+          type: string
+          pattern: '^[0-9]{4,25}$'
+        accountHolderName:
+          type: string
+          maxLength: 100
+    RefundAccountApiResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          default: 0
+        message:
+          type: string
+          default: response success
+        data:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RefundAccount'
     RefundEvidence:
       type: object
       required: [evidenceId, contentType, sizeBytes, bankReference, uploadedBy, uploadedAt]

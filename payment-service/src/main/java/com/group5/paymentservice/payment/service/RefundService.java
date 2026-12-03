@@ -462,7 +462,8 @@ public class RefundService {
                 refund.getReason(),
                 refund.getRequestedAt(),
                 refund.getCompletedAt(),
-                List.of());
+                List.of(),
+                null);
     }
 
     // ĐÃ TRẢ TIỀN HAY CHƯA LÀ DO DỮ LIỆU CỦA PAYMENT QUYẾT ĐỊNH, KHÔNG TIN paidAmount CỦA COMMERCE

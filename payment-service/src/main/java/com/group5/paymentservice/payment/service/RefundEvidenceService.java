@@ -38,15 +38,18 @@ public class RefundEvidenceService {
     private final PayoutEvidenceValidator validator;
     private final ManualPayoutProperties settings;
     private final TransactionTemplate transaction;
+    private final RefundRecipientService recipients;
 
     public RefundEvidenceService(
             RefundRepository refunds,
+            RefundRecipientService recipients,
             JdbcTemplate jdbc,
             PayoutEvidenceStorage storage,
             PayoutEvidenceValidator validator,
             ManualPayoutProperties settings,
             PlatformTransactionManager transactionManager) {
         this.refunds = refunds;
+        this.recipients = recipients;
         this.jdbc = jdbc;
         this.storage = storage;
         this.validator = validator;
@@ -86,6 +89,7 @@ public class RefundEvidenceService {
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, evidenceId, refundId, user.id(), settings.getEvidence().getBucket(), objectKey,
                         validated.contentType(), validated.size(), validated.sha256(), reference);
+                recipients.lockRecipient(refundId);
                 return true;
             }));
         } finally {
