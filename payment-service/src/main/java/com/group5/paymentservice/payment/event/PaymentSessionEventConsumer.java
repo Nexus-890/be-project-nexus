@@ -8,6 +8,8 @@ import com.group5.paymentservice.payment.event.payload.OrderCancelled;
 import com.group5.paymentservice.payment.event.payload.OrderGroupCancelled;
 import com.group5.paymentservice.payment.service.PaymentSessionEventHandler;
 import com.group5.paymentservice.payment.service.RefundService;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -19,17 +21,33 @@ public class PaymentSessionEventConsumer {
     private final PaymentSessionEventHandler handler;
     private final RefundService refunds;
     private final JsonMapper mapper;
+    private final Tracer tracer;
 
-    public PaymentSessionEventConsumer(PaymentSessionEventHandler handler, RefundService refunds, JsonMapper mapper) {
+    public PaymentSessionEventConsumer(PaymentSessionEventHandler handler, RefundService refunds, JsonMapper mapper,
+                                       Tracer tracer) {
         this.handler = handler;
         this.refunds = refunds;
         this.mapper = mapper;
+        this.tracer = tracer;
     }
 
     @KafkaListener(topics = Topics.COMMERCE,
             groupId = "${nexus.payment.consumer-group:payment-session-events}",
             containerFactory = EventKafka.LISTENER_CONTAINER_FACTORY)
     public void receive(ConsumerRecord<String, EventEnvelope<JsonNode>> record) {
+        if (tracer.currentSpan() != null) {
+            dispatch(record);
+            return;
+        }
+        Span span = tracer.nextSpan().name("payment-commerce-event").start();
+        try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
+            dispatch(record);
+        } finally {
+            span.end();
+        }
+    }
+
+    private void dispatch(ConsumerRecord<String, EventEnvelope<JsonNode>> record) {
         EventEnvelope<JsonNode> event = record.value();
         switch (event.eventType()) {
             case "CheckoutPaymentRequested" -> {
