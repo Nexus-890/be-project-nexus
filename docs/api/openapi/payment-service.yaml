@@ -2760,6 +2760,7 @@ components:
           items:
             $ref: '#/components/schemas/RefundEvidence'
         recipient:
+          type: object
           nullable: true
           allOf:
             - $ref: '#/components/schemas/RefundRecipient'
@@ -2818,6 +2819,7 @@ components:
           type: string
           default: response success
         data:
+          type: object
           nullable: true
           allOf:
             - $ref: '#/components/schemas/RefundAccount'

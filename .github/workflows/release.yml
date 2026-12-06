@@ -1,0 +1,82 @@
+name: Release images
+
+on:
+  workflow_run:
+    workflows: [Backend CI]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MAVEN_ARGS: -B -ntp
+
+jobs:
+  image:
+    name: Image ${{ matrix.service }}
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - config-service
+          - discovery-service
+          - api-gateway
+          - user-service
+          - catalog-service
+          - commerce-service
+          - auction-service
+          - inventory-service
+          - notification-service
+          - payment-service
+          - shipment-service
+          - rating-service
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: "**/pom.xml"
+      - name: Install shared libraries
+        working-directory: lib
+        run: sh ./mvnw install -DskipTests
+      - name: Build image
+        working-directory: ${{ matrix.service }}
+        run: |
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          sha="$(git rev-parse --short=7 HEAD)"
+          image="ghcr.io/$owner/nexus-${{ matrix.service }}"
+          sh ./mvnw spring-boot:build-image -DskipTests -Dspring-boot.build-image.imageName="$image:$sha"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push image
+        run: |
+          docker push "$IMAGE:$SHA"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            docker tag "$IMAGE:$SHA" "$IMAGE:${GITHUB_REF_NAME#v}"
+            docker push "$IMAGE:${GITHUB_REF_NAME#v}"
+          else
+            docker tag "$IMAGE:$SHA" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          echo "Pushed \`$IMAGE:$SHA\`" >> "$GITHUB_STEP_SUMMARY"
