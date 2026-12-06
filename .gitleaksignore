@@ -1,0 +1,12 @@
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/concurrency/source-manifest.csv:generic-api-key:49
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/concurrency/source-manifest.csv:generic-api-key:81
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/concurrency/source-manifest.csv:generic-api-key:178
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/publication/concurrency/source-manifest.csv:generic-api-key:54
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/publication/concurrency/source-manifest.csv:generic-api-key:88
+577794c20e01954b5d17c6ed183c25a2a8247acb:docs/testing/evidence/qa166/publication/concurrency/source-manifest.csv:generic-api-key:210
+f3cbd7987a3c96a31189ae084256d7264b353a80:docs/testing/auction-read.md:generic-api-key:52
+a9f2dc14fdbf36d976ae44159103daf0c23b0483:docs/adr/ADR-006-service-authentication-RS256.md:private-key:828
+ebffd068ddc5a6063c4812b5be615ec346c300dd:user-service/src/test/java/com/group5/userservice/iam/RegistrationIntegrationTest.java:private-key:350
+1dd4d50c2753b9cb8ae29fab7457759edfd8bd3f:ADR-006-service-authentication-RS256.md:private-key:675
+1dd4d50c2753b9cb8ae29fab7457759edfd8bd3f:docs/adr/ADR-006-service-authentication-RS256.md:private-key:679
+f1d463f1c425879e200d43773f58ddda0b0977b2:ADR-006-service-authentication-RS256.md:private-key:675

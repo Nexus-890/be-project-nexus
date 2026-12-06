@@ -9451,6 +9451,7 @@ components:
           type: "string"
           default: "response success"
         data:
+          type: "object"
           allOf:
             - $ref: "#/components/schemas/SellerApplication"
           nullable: true
